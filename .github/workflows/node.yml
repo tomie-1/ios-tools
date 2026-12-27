@@ -1,0 +1,50 @@
+name: Node.js for RootHide
+on:
+  workflow_dispatch:
+    inputs:
+      preflight:
+        description: Stop after configure
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: node-ios-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: |
+          test "$(uname -m)" = arm64
+          brew install ccache dpkg ldid
+          xcodebuild -version
+      - uses: actions/cache@v4
+        with:
+          path: ~/node-ccache
+          key: node-ios-${{ runner.arch }}-${{ hashFiles('nodejs/versions') }}-${{ github.run_id }}
+          restore-keys: |
+            node-ios-${{ runner.arch }}-${{ hashFiles('nodejs/versions') }}-
+      - name: Cross-compile
+        env:
+          PREFLIGHT: ${{ inputs.preflight }}
+        run: |
+          export CCACHE_DIR="$HOME/node-ccache" CCACHE_MAXSIZE=3G
+          scripts/build-node.sh
+      - name: Check and package
+        if: ${{ !inputs.preflight }}
+        run: scripts/package-node.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.preflight }}
+        with:
+          name: nodejs-iphoneos-arm64e
+          path: dist/
+          if-no-files-found: error
