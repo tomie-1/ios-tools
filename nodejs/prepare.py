@@ -309,7 +309,6 @@ change(
 #include <sys/mman.h>
 #include <unordered_map>
 #include <vector>
-#include "src/base/platform/platform.h"
 #endif""",
 )
 change(
@@ -349,7 +348,7 @@ void IosMprotectCoalesced(Address start, size_t count, size_t page_size,
 IosJitPageWriteScope::IosJitPageWriteScope(Address addr, size_t size)
     : page_start_(0), page_size_bytes_(0) {
   if (v8_flags.jitless || addr == 0 || size == 0) return;
-  const size_t page_size = base::OS::CommitPageSize();
+  const size_t page_size = GetPlatformPageAllocator()->CommitPageSize();
   const Address start = RoundDown(addr, page_size);
   const Address end = RoundUp(addr + size, page_size);
   if (end <= start) return;
@@ -379,7 +378,7 @@ IosJitPageWriteScope::IosJitPageWriteScope(Address addr, size_t size)
 
 IosJitPageWriteScope::~IosJitPageWriteScope() {
   if (page_size_bytes_ == 0) return;
-  const size_t page_size = base::OS::CommitPageSize();
+  const size_t page_size = GetPlatformPageAllocator()->CommitPageSize();
   const size_t count = page_size_bytes_ / page_size;
 
   uint8_t stack_flags[32];
@@ -558,7 +557,8 @@ change(
 }""",
     """  sweeper_->StartMajorSweeping();
 #if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
-  sweeper_->ParallelSweepSpace(CODE_SPACE, SweepingMode::kLazyOrConcurrent);
+  sweeper_->ParallelSweepSpace(CODE_SPACE,
+                               Sweeper::SweepingMode::kLazyOrConcurrent);
 #endif
 }""",
 )
