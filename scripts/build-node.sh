@@ -23,6 +23,6 @@ export CC_host="ccache clang" CXX_host="ccache clang++ -std=gnu++20"
 export LDFLAGS="$target -Wl,-headerpad,0x1000"
 export GYP_DEFINES="target_arch=arm64 host_arch=arm64 host_os=mac target_os=ios"
 python3 configure --prefix=/usr --dest-os=ios --dest-cpu=arm64 --cross-compiling \
-  --with-intl=small-icu --without-node-snapshot --without-node-code-cache \
-  --without-corepack --without-inspector --openssl-no-asm --v8-options=--jitless
+  --with-intl=full-icu --without-node-snapshot --without-node-code-cache \
+  --without-corepack --openssl-no-asm
 if [ "${PREFLIGHT:-false}" != true ]; then make -j2; fi

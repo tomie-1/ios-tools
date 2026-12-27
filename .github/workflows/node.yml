@@ -33,6 +33,7 @@ jobs:
           key: node-ios-${{ runner.arch }}-${{ hashFiles('nodejs/versions') }}-${{ github.run_id }}
           restore-keys: |
             node-ios-${{ runner.arch }}-${{ hashFiles('nodejs/versions') }}-
+            node-ios-${{ runner.arch }}-
       - name: Cross-compile
         env:
           PREFLIGHT: ${{ inputs.preflight }}

@@ -36,7 +36,7 @@ Depends: firmware (>= 15.0), roothide (>= 0.1.0), libiosexec1 (>= 1.3.1-2), core
 Provides: npm (= $NPM_VERSION)
 Conflicts: npm, nodejs-lts
 Description: Node.js for RootHide with npm, npx and headers.
- Experimental jitless build with small ICU and no inspector.
+ Native iOS arm64 build with V8 JIT/WASM, full ICU, Inspector, and SQLite.
 CONTROL
 deb=dist/nodejs_${version}_iphoneos-arm64e.deb
 COPYFILE_DISABLE=1 dpkg-deb --root-owner-group -Zxz -b "$stage" "$deb"
