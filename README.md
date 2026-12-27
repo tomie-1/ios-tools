@@ -40,3 +40,5 @@ Node 和随源码提供的 npm、npx、头文件放进同一个 deb，使用 /us
 
 已安装时运行 `sh scripts/test-device.sh`。临时解包测试时，把解包后的 usr/bin 放在 PATH 首位，
 设置 NODE_TEST_BINDIR 指向同一目录，并确保该目录的 .jbroot 链接能定位当前引导根。
+
+[下一版移植依据和真机验收步骤](nodejs/porting.md)
