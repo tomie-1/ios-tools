@@ -31,3 +31,12 @@ Node 和随源码提供的 npm、npx、头文件放进同一个 deb，使用 /us
 - [Node.js](https://github.com/nodejs/node) 提供运行时、安装脚本及 npm，包内保留上游 LICENSE。
 - [libroothide](https://github.com/roothide/libroothide) 提供构建机使用的 symredirect，运行库由设备已有的 roothide 包提供。
 - iOS SDK 兼容性参考 [MasLCH957 的移植记录](https://github.com/MasLCH957/nodejs-ios-roothide) 和 [OwnGoal Stripe](https://github.com/owngoal-dev/owngoal-stripe)。
+
+## 真机回归
+
+24.24.0-2 在打包阶段加入 no-container 签名项，避免 iOS 15.5 启动时终止进程。
+随包 npm 在创建子进程时转换 RootHide 的 /rootfs/ 工作目录。
+这个修复只覆盖随包 npm 的 promise-spawn。自行调用 child_process 并指定虚拟 cwd 的程序仍可能遇到 ENOENT。
+
+已安装时运行 `sh scripts/test-device.sh`。临时解包测试时，把解包后的 usr/bin 放在 PATH 首位，
+设置 NODE_TEST_BINDIR 指向同一目录，并确保该目录的 .jbroot 链接能定位当前引导根。

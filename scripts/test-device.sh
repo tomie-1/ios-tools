@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 . "$(dirname "$0")/../nodejs/versions"
+bindir=${NODE_TEST_BINDIR:-/usr/bin}
 for tool in node npm npx; do
-  test "$(command -v "$tool")" = "/usr/bin/$tool"
+  test "$(command -v "$tool")" = "$bindir/$tool"
 done
 test "$(node -v)" = "v$NODE_VERSION"
 test "$(npm -v)" = "$NPM_VERSION"
@@ -31,7 +32,8 @@ printf '%s\n' '#!/usr/bin/env node' 'console.log("ios-ok")' > test-cli/test.js
 chmod +x test-cli/test.js
 printf '%s\n' '{"private":true,"scripts":{"check":"check-node-ios"}}' > package.json
 npm install ./test-cli
-test "$(npm run --silent check)" = ios-ok
+result=$(npm run --silent check)
+test "$result" = ios-ok
 test "$(npx --offline check-node-ios)" = ios-ok
 npm install -g ./test-cli
 test "$("$tmp/global/bin/check-node-ios")" = ios-ok

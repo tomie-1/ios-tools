@@ -15,7 +15,7 @@ test -f "$stage/usr/include/node/node.h"
 test "$(lipo -archs "$bin")" = arm64
 strip -x "$bin"
 build/symredirect "$bin"
-ldid -S "$bin"
+python3 nodejs/finalize.py "$stage/usr"
 otool -L "$bin" | tee dist/links.txt
 xcrun vtool -show-build "$bin" | tee dist/platform.txt
 grep -Eq 'platform +IOS$' dist/platform.txt
