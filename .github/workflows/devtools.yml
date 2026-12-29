@@ -1,0 +1,160 @@
+name: DevTools (SQLite3, Git, Python3) for RootHide
+on:
+  push:
+    branches:
+      - 'feat/**'
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Package(s) to build
+        type: choice
+        default: all
+        options:
+          - all
+          - sqlite3
+          - git
+          - python3
+      preflight:
+        description: Stop after configure / SDK probe
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: devtools-ios-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  sqlite3:
+    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'sqlite3' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: |
+          test "$(uname -m)" = arm64
+          brew install ccache dpkg ldid
+          xcodebuild -version
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/devtools-ccache-sqlite3
+          key: sqlite3-ios-${{ runner.arch }}-${{ hashFiles('sqlite3/versions') }}-${{ github.run_id }}
+          restore-keys: |
+            sqlite3-ios-${{ runner.arch }}-${{ hashFiles('sqlite3/versions') }}-
+            sqlite3-ios-${{ runner.arch }}-
+      - name: Cross-compile SQLite3
+        env:
+          PREFLIGHT: ${{ inputs.preflight }}
+        run: |
+          export CCACHE_DIR="$HOME/devtools-ccache-sqlite3" CCACHE_MAXSIZE=1G
+          bash scripts/build-sqlite3.sh
+          ccache -s || true
+      - uses: actions/cache/save@v4
+        if: always() && !inputs.preflight
+        with:
+          path: ~/devtools-ccache-sqlite3
+          key: sqlite3-ios-${{ runner.arch }}-${{ hashFiles('sqlite3/versions') }}-${{ github.run_id }}
+      - name: Check and package SQLite3
+        if: ${{ !inputs.preflight }}
+        run: bash scripts/package-sqlite3.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.preflight }}
+        with:
+          name: sqlite3-iphoneos-arm64e
+          path: dist/sqlite3/
+          if-no-files-found: error
+
+  git:
+    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'git' }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: |
+          test "$(uname -m)" = arm64
+          brew install ccache dpkg ldid pkg-config
+          xcodebuild -version
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/devtools-ccache-git
+          key: git-ios-${{ runner.arch }}-${{ hashFiles('git/versions') }}-${{ github.run_id }}
+          restore-keys: |
+            git-ios-${{ runner.arch }}-${{ hashFiles('git/versions') }}-
+            git-ios-${{ runner.arch }}-
+      - name: Cross-compile Git
+        env:
+          PREFLIGHT: ${{ inputs.preflight }}
+        run: |
+          export CCACHE_DIR="$HOME/devtools-ccache-git" CCACHE_MAXSIZE=2G
+          bash scripts/build-git.sh
+          ccache -s || true
+      - uses: actions/cache/save@v4
+        if: always() && !inputs.preflight
+        with:
+          path: ~/devtools-ccache-git
+          key: git-ios-${{ runner.arch }}-${{ hashFiles('git/versions') }}-${{ github.run_id }}
+      - name: Check and package Git
+        if: ${{ !inputs.preflight }}
+        run: bash scripts/package-git.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.preflight }}
+        with:
+          name: git-iphoneos-arm64e
+          path: dist/git/
+          if-no-files-found: error
+
+  python3:
+    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'python3' }}
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build tools
+        run: |
+          test "$(uname -m)" = arm64
+          brew install ccache dpkg ldid pkg-config
+          xcodebuild -version
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/devtools-ccache-python3
+          key: python3-ios-${{ runner.arch }}-${{ hashFiles('python3/versions') }}-${{ github.run_id }}
+          restore-keys: |
+            python3-ios-${{ runner.arch }}-${{ hashFiles('python3/versions') }}-
+            python3-ios-${{ runner.arch }}-
+      - name: Cross-compile Python3
+        env:
+          PREFLIGHT: ${{ inputs.preflight }}
+        run: |
+          export CCACHE_DIR="$HOME/devtools-ccache-python3" CCACHE_MAXSIZE=2G
+          bash scripts/build-python3.sh
+          ccache -s || true
+      - uses: actions/cache/save@v4
+        if: always() && !inputs.preflight
+        with:
+          path: ~/devtools-ccache-python3
+          key: python3-ios-${{ runner.arch }}-${{ hashFiles('python3/versions') }}-${{ github.run_id }}
+      - name: Check and package Python3
+        if: ${{ !inputs.preflight }}
+        run: bash scripts/package-python3.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.preflight }}
+        with:
+          name: python3-iphoneos-arm64e
+          path: dist/python3/
+          if-no-files-found: error
