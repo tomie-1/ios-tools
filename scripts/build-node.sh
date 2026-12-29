@@ -24,5 +24,5 @@ export LDFLAGS="$target -Wl,-headerpad,0x1000"
 export GYP_DEFINES="target_arch=arm64 host_arch=arm64 host_os=mac target_os=ios"
 python3 configure --prefix=/usr --dest-os=ios --dest-cpu=arm64 --cross-compiling \
   --with-intl=full-icu --without-node-snapshot --without-node-code-cache \
-  --without-corepack --openssl-no-asm
+  --without-corepack --openssl-no-asm --v8-options=--single-threaded
 if [ "${PREFLIGHT:-false}" != true ]; then make -j2; fi

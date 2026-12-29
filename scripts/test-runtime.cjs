@@ -71,7 +71,10 @@ check('temporary cwd identity', () => {
     }
     const missing = cp.spawnSync(process.execPath,['-v'],{cwd:dir+'/missing',timeout:5000})
     assert.equal(missing.error?.code,'ENOENT')
-  } finally { fs.rmSync(dir,{recursive:true,force:true}) }
+  } finally {
+    try { fs.unlinkSync(dir + "/probe") } catch (e) { if (e.code !== "ENOENT") throw e }
+    fs.rmdirSync(dir)
+  }
 })
 async function main() {
   console.log(process.version,process.platform,process.arch)

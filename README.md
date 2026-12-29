@@ -3,6 +3,12 @@
 面向 iOS 15+ 的实验性命令行工具构建仓库。当前只包含 Node.js。
 仅手动触发 Actions，产物保存在该次构建中。不会自动发布软件源或安装到设备。
 
+## 24.24.0-4 候选验证
+
+本分支在 -3 的基础上将 V8 默认参数设为 --single-threaded，保留 JIT、WASM、full ICU、Inspector 和原生 cwd 处理。这个参数约束 V8 后台任务，Node Worker 仍需单独测试。-3 在手机上通过命令行传入此参数后，npm 启动 20 次、npx 启动 10 次、并行 Worker 测试 10 轮均通过。尚需验证实际编译产物。SIGBUS 的根因还未确认。
+
+真机上将候选的 bin 目录置于 PATH 首位，设置 NODE_TEST_BINDIR 指向同一目录，运行 sh scripts/test-stability.sh。联网另测 npm ping。下方首版及 -2 记录仅作历史参考。
+
 ## Node.js
 
 版本和上游提交固定在 [nodejs/versions](nodejs/versions)。目标为 iOS arm64，deb 架构为 iphoneos-arm64e。
