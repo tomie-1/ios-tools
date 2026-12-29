@@ -1,27 +1,49 @@
-# Node 下一版的构建前验证
+# Node.js 24 iOS RootHide 移植记录与真机验收
 
-测试环境为 A15、iOS 15.5、RootHide 0.1.0。当前已安装的 24.24.0-2 仍是 jitless 版本。
-以下是研究记录和下一版验收条件，不代表功能已交付。
+测试设备：iPhone 13 Pro Max（`iPhone14,3`，A15 / T8110），iOS 15.5（19F77），Dopamine RootHide 0.1.0。
 
-## 实现对照
+## 根因分析与设计决策
 
-- [openclaw-ios](https://github.com/j0shua-SYSON/openclaw-ios/tree/31a6780cdc86917cf43e9edd40544104e189e70d) 记录了 A9 上的 JIT 和 WASM。[独立 node-ios](https://github.com/j0shua-SYSON/node-ios/tree/deb413641ba05d1661d5dab39b1dc21504650997) 的 README 仍把公开二进制列为 jitless。A9 针对旧硬件的内存管理改动不能直接证明 A15 多线程稳定性。
-- [MasLCH957](https://github.com/MasLCH957/nodejs-ios-roothide/tree/3ced5408e3057c331443a573ba50ef86e4b2f611) 以 A15、iOS 16.5 为目标，作者标注尚未验证。未找到 DaFei 22.12.0-27 对应的完整公开构建配方。
-- [V8 配置](https://github.com/nodejs/node/blob/5ce7963b998f5e944b6f18def1dbe23e7e2e164d/deps/v8/src/base/build_config.h#L30-L44) 区分 macOS 和 iOS 17.4+。本机直接给 24.24.0-2 传 --no-jitless 收到 SIGBUS。22.12.0 能运行主线程 JIT 和 WASM，Worker 执行 WASM 时出现过间歇性 SIGBUS，原因尚未确认。
-- 22.12.0 支持 Inspector、中文 ICU，SQLite 需要 --experimental-sqlite。下一版目标为 full-icu、保留 Inspector、默认 SQLite。调试测试只建立进程内会话，不开放网络端口。
+### 1. V8 JIT / WebAssembly（A15 + iOS 15.5）
 
-## 工作目录
+- **真机原语实测**：
+  - `libSystem.B.dylib` 不存在 `pthread_jit_write_protect_np` 及 `os_thread_self_restrict_rwx_*`。
+  - `MAP_JIT` 在所有测试权限组合（含 `dynamic-codesigning`、`allow-jit`、`get-task-allow`、`run-unsigned-code`）下均返回 `EINVAL`。
+  - 普通 `mmap(RWX)` 静默降级为 `RW`，执行触发 `SIGBUS`。
+  - Dopamine arm64e 默认开启 `pmap->wx_allowed`，**仅需 `com.apple.private.security.no-container` 最小权限**，在 `root`（uid 0）与 `mobile`（uid 501）下 `mmap(RW) <-> mprotect(RX)` 均正常（16KB 约 `0.85 µs`），多线程在互不重叠页上并发执行与翻转零崩溃。
+- **历史问题根因**：
+  - `24.24.0-2` 传 `--no-jitless` 触发 `SIGBUS`（崩溃页 `---/rwx`）：上游 V8 13.6 的 `code-range.cc` 在 iOS 上跳过预提交却仍使用 `kRecommitOnly`（Darwin 上 `RecommitPages` 仅做 `madvise`）。
+  - `node22` Worker 偶发 `SIGBUS`：其 `ThreadIsolation::SetPermissionsOnAllJitPages` 全局翻转全进程所有 Isolate 的代码页。
+  - `24.24.0-3` 默认 `npm` 偶发 `SIGBUS`：崩溃报告定位到 `V8Worker` 线程运行 `--maglev-build-code-on-background` 时直接向主线程正在执行的同一 16KB `CODE_SPACE` 页写入 `InstructionStream`。
+- **最终方案（`24.24.0-5`）**：
+  - 新增 `V8_HAS_IOS_WX_JIT_WRITE_PROTECT` 与 16KB 页级引用计数 `IosJitPageWriteScope`，覆盖全部 `WritableJitAllocation`、`WritableJitPage`、`WritableJumpTablePair` 及 7 处堆直接写点。
+  - 禁用 iOS `MAP_JIT` 与 `V8_TRAP_HANDLER_SUPPORTED`（避免 8GB WASM guard 分配失败并自动启用显式边界检查）。
+  - `CODE_SPACE` 在 STW GC 内同步清扫，`concurrent_sparkplug` 自动关闭，`maglev_build_code_on_background = false`（仅将最终安装移回主线程，保留后台构图与并发 TurboFan / GC）；WASM 默认关闭跨 Isolate 缓存、懒编译与后台 tier-up，且 import wrapper 按 16KB 页隔离。
 
-[libuv](https://github.com/nodejs/node/blob/5ce7963b998f5e944b6f18def1dbe23e7e2e164d/deps/uv/src/unix/process.c#L559-L569) 把 cwd 传给 addchdir_np。
-[RootHide 的包装宏](https://github.com/roothide/libroothide/blob/cb236f9cf1c5e2ac932611328998a62b4b133e33/vroot.c#L49-L58) 生成 newpath，
-但[该函数的参数表](https://github.com/roothide/libroothide/blob/cb236f9cf1c5e2ac932611328998a62b4b133e33/vroot.h#L54-L55) 仍传 path。
-本机运行 python3 scripts/probe-cwd.py，原始虚拟路径与真实侧路径都返回 ENOENT，先经 jbroot() 转换均能读到目标文件，缺失目录仍返回 ENOENT。
+### 2. RootHide 路径适配（`cwd` + `std::filesystem`）
 
-下一版应在 libuv 提交工作目录时只映射一次，保留相对路径语义。先验证系统包装器是否已经修正，避免二次转换。移除 nodejs/finalize.py 对 npm 的路径替换，保留签名校验。用未改动的 npm 和独立 child_process 同时验收。
+- **`libuv` 子进程 `cwd`**：RootHide `vroot.h` 的 `posix_spawn_file_actions_addchdir_np` 宏误传 `path` 而非 `newpath`，且 `jbroot_alloc()` 非幂等。`deps/uv/src/unix/process.c` 在 iOS 上先用 `jbroot_alloc()` 映射一次，再直接调用 `libSystem.B.dylib` 原生 `posix_spawn_file_actions_addchdir_np`，移除 `nodejs/finalize.py` 中对 `@npmcli/promise-spawn` 的补丁。
+- **`std::filesystem`（`fs.rmSync` / `fs.cpSync`）**：系统 `libc++.1.dylib` 绕开 `symredirect`，导致虚拟路径下 `fs.rmSync` 静默不删除。`src/node_file.cc` 在 `std::filesystem` 边界统一经 `jbroot_alloc()` 映射，在 `CopyUtimes` 经 `rootfs_alloc()` 还原虚拟路径给 `uv_fs_*`。
 
-## 验收顺序
+### 3. 功能完整性与 CI 评估
 
-1. 在同一设备运行 python3 scripts/probe-cwd.py，确认当前 RootHide 行为。遇到差异先重新核对运行库版本。
-2. 候选运行时放在独立目录，PATH 首位指向其中的 bin。运行 node scripts/test-runtime.cjs。此综合检查故意严格，现有两个版本都未全部通过。Worker 探针在独立进程重复运行，单次成功不足以排除偶发崩溃。
-3. 运行 sh scripts/test-device.sh 复测 npm、npx、脚本和临时全局安装，另用 npm ping 验证 HTTPS。比较原始 npm 文件，确认不再依赖路径替换。
-4. 检查 deb 的架构、最低系统版本、链接库、签名和文件冲突。保留上个可用 deb，候选通过前不替换已安装版本。
+- 启用 `--with-intl=full-icu`（复用树内 `icudt78l.dat.bz2`）、开启进程内 Inspector、保留默认内置 `node:sqlite`，未启用 Corepack。
+- 评估 Ubuntu ARM64 公开 runner：虽具 4 核 16GB 资源优势，但缺少官方 Apple iPhoneOS SDK 与 `ld64`/`otool`/`vtool` 校验链；保留 `macos-26` 并改用 `cache/restore` + `if: always()` 的 `cache/save` 后，增量构建已缩至约 8 分钟。
+
+## `24.24.0-5` 真机验收记录（2026-12-29）
+
+- 提交：`947937e`，Actions：[52553971424](https://github.com/tomie-1/ios-tools/actions/runs/52553971424)（耗时 `8m15s`）
+- 包：`nodejs_24.24.0-5_iphoneos-arm64e.deb`（`25,558,788` bytes）
+- SHA256：`51e915f8c6f45c548653837c157d60f1d0db0f117a6a606d8223700c63ce7a88`
+- 权限：`ldid -e` 仅含 `com.apple.private.security.no-container = true`
+- 动态库：`CoreFoundation`、`Security`、`CoreServices`、`libSystem.B.dylib`、`libc++.1.dylib`、`@loader_path/.jbroot/usr/lib/libvrootapi.dylib`
+- 独立目录隔离测试与正式安装复测均全部通过，测试全程 `CrashReporter` 新增 `node*.ips` 为 `0`：
+  - `test-runtime.cjs`（`root` 与 `mobile` 均 12/12 PASS）：JIT、WebAssembly、5× Worker、5× Worker+WASM、Inspector、zh-CN full ICU、SQLite、shell、env node、显式 cwd、临时 cwd 身份、`fs.cpSync` & `fs.rmSync`
+  - 稳定性：`npm -v` 30/30、`npx -v` 15/15、`test-parallel.cjs`（主线程 + 3 Worker 并发 WASM + GC）15/15、`test-device.sh` 3/3
+  - 联网：`npm ping` 返回 `PONG 667ms`；空格/软链/相对路径 `cwd` 全通过；`@npmcli/promise-spawn` 零改动
+  - 性能：500 万次整数热循环 `5.20 ms`（`-2` jitless 为 `325 ms`，`node22` 为 `~7 ms`）
+
+## 回滚方案
+
+- 保留回滚基线 `/var/mobile/.agents/artifacts/nodejs_24.24.0-2_iphoneos-arm64e.deb`（SHA256 `46e118aa6dd03ce4fb246c58b62ebc1a1e8d507854bef5c8a191e0ca25d08f4b`），如需回退直接执行 `dpkg -i <deb>`。
+- `/usr/local/bin/node22`、`npm22`、`npx22` 与 `/usr/bin/node` 无文件冲突，始终独立共存。
