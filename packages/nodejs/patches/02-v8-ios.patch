@@ -1,0 +1,539 @@
+diff --git a/deps/v8/src/base/build_config.h b/deps/v8/src/base/build_config.h
+index 207f46b..3331318 100644
+--- a/deps/v8/src/base/build_config.h
++++ b/deps/v8/src/base/build_config.h
+@@ -43,6 +43,14 @@
+ #define V8_HAS_BECORE_JIT_WRITE_PROTECT 0
+ #endif
+ 
++// Pre-17.4 iOS arm64 W^X via page-granular mprotect (no MAP_JIT / APRR API).
++#if defined(V8_HOST_ARCH_ARM64) && defined(V8_OS_IOS) && \
++    !V8_HAS_PTHREAD_JIT_WRITE_PROTECT && !V8_HAS_BECORE_JIT_WRITE_PROTECT
++#define V8_HAS_IOS_WX_JIT_WRITE_PROTECT 1
++#else
++#define V8_HAS_IOS_WX_JIT_WRITE_PROTECT 0
++#endif
++
+ #if defined(V8_OS_LINUX) && defined(V8_HOST_ARCH_X64)
+ #define V8_HAS_PKU_JIT_WRITE_PROTECT 1
+ #else
+diff --git a/deps/v8/src/base/platform/platform-posix.cc b/deps/v8/src/base/platform/platform-posix.cc
+index 5c93b3a..56b02fc 100644
+--- a/deps/v8/src/base/platform/platform-posix.cc
++++ b/deps/v8/src/base/platform/platform-posix.cc
+@@ -160,7 +160,7 @@ int GetFlagsForMemoryPermission(OS::MemoryPermission access,
+     flags |= MAP_LAZY;
+ #endif  // V8_OS_QNX
+   }
+-#if V8_OS_DARWIN
++#if V8_OS_DARWIN && !defined(V8_OS_IOS)
+   // MAP_JIT is required to obtain writable and executable pages when the
+   // hardened runtime/memory protection is enabled, which is optional (via code
+   // signing) on Intel-based Macs but mandatory on Apple silicon ones. See also
+diff --git a/deps/v8/src/common/code-memory-access-inl.h b/deps/v8/src/common/code-memory-access-inl.h
+index 7264380..f4055b4 100644
+--- a/deps/v8/src/common/code-memory-access-inl.h
++++ b/deps/v8/src/common/code-memory-access-inl.h
+@@ -56,6 +56,9 @@ WritableJitAllocation::WritableJitAllocation(
+       // protected memory.
+       write_scope_("WritableJitAllocation"),
+       page_ref_(ThreadIsolation::LookupJitPage(addr, size)),
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++      ios_write_scope_(std::in_place, addr, size),
++#endif
+       allocation_(source == JitAllocationSource::kRegister
+                       ? page_ref_->RegisterAllocation(addr, size, type)
+                       : page_ref_->LookupAllocation(addr, size, type)),
+@@ -112,7 +115,14 @@ WritableJumpTablePair::WritableJumpTablePair(Address jump_table_address,
+       // and far jump table are on the same JitPage.
+       jump_table_pages_(ThreadIsolation::SplitJitPages(
+           far_jump_table_address, far_jump_table_size, jump_table_address,
+-          jump_table_size)) {
++          jump_table_size))
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++      ,
++      ios_write_scope_jt_(std::in_place, jump_table_address, jump_table_size),
++      ios_write_scope_fjt_(std::in_place, far_jump_table_address,
++                           far_jump_table_size)
++#endif
++{
+   CHECK(jump_table_pages_.value().second.Contains(
+       jump_table_address, jump_table_size,
+       ThreadIsolation::JitAllocationType::kWasmJumpTable));
+@@ -266,7 +276,12 @@ WritableJitPage::~WritableJitPage() = default;
+ 
+ WritableJitPage::WritableJitPage(Address addr, size_t size)
+     : write_scope_("WritableJitPage"),
+-      page_ref_(ThreadIsolation::LookupJitPage(addr, size)) {}
++      page_ref_(ThreadIsolation::LookupJitPage(addr, size))
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++      ,
++      ios_write_scope_(addr, size)
++#endif
++{}
+ 
+ WritableJitAllocation WritableJitPage::LookupAllocationContaining(
+     Address addr) {
+diff --git a/deps/v8/src/common/code-memory-access.cc b/deps/v8/src/common/code-memory-access.cc
+index 02b32dc..25d6a40 100644
+--- a/deps/v8/src/common/code-memory-access.cc
++++ b/deps/v8/src/common/code-memory-access.cc
+@@ -5,6 +5,11 @@
+ #include "src/common/code-memory-access.h"
+ 
+ #include <optional>
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++#include <sys/mman.h>
++#include <unordered_map>
++#include <vector>
++#endif
+ 
+ #include "src/common/code-memory-access-inl.h"
+ #include "src/objects/instruction-stream-inl.h"
+@@ -18,6 +23,98 @@ namespace internal {
+ 
+ ThreadIsolation::TrustedData ThreadIsolation::trusted_data_;
+ 
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++namespace {
++
++base::LazyMutex g_ios_wx_mutex = LAZY_MUTEX_INITIALIZER;
++
++std::unordered_map<Address, int>* GetIosWxPageRefcounts() {
++  static auto* map = new std::unordered_map<Address, int>();
++  return map;
++}
++
++void IosMprotectCoalesced(Address start, size_t count, size_t page_size,
++                          const uint8_t* need_flip, int prot) {
++  size_t i = 0;
++  while (i < count) {
++    if (!need_flip[i]) {
++      ++i;
++      continue;
++    }
++    size_t run_start = i;
++    while (i < count && need_flip[i]) ++i;
++    Address run_addr = start + run_start * page_size;
++    size_t run_len = (i - run_start) * page_size;
++    int ret = mprotect(reinterpret_cast<void*>(run_addr), run_len, prot);
++    CHECK_EQ(0, ret);
++  }
++}
++
++}  // namespace
++
++IosJitPageWriteScope::IosJitPageWriteScope(Address addr, size_t size)
++    : page_start_(0), page_size_bytes_(0) {
++  if (v8_flags.jitless || addr == 0 || size == 0) return;
++  const size_t page_size = GetPlatformPageAllocator()->CommitPageSize();
++  const Address start = RoundDown(addr, page_size);
++  const Address end = RoundUp(addr + size, page_size);
++  if (end <= start) return;
++  const size_t count = (end - start) / page_size;
++  page_start_ = start;
++  page_size_bytes_ = end - start;
++
++  uint8_t stack_flags[32];
++  std::vector<uint8_t> heap_flags;
++  uint8_t* need_flip = stack_flags;
++  if (count > sizeof(stack_flags)) {
++    heap_flags.resize(count);
++    need_flip = heap_flags.data();
++  }
++
++  base::MutexGuard guard(g_ios_wx_mutex.Pointer());
++  auto* refcounts = GetIosWxPageRefcounts();
++  for (size_t i = 0; i < count; ++i) {
++    Address page = start + i * page_size;
++    int& rc = (*refcounts)[page];
++    need_flip[i] = (rc == 0) ? 1 : 0;
++    ++rc;
++  }
++  IosMprotectCoalesced(start, count, page_size, need_flip,
++                       PROT_READ | PROT_WRITE);
++}
++
++IosJitPageWriteScope::~IosJitPageWriteScope() {
++  if (page_size_bytes_ == 0) return;
++  const size_t page_size = GetPlatformPageAllocator()->CommitPageSize();
++  const size_t count = page_size_bytes_ / page_size;
++
++  uint8_t stack_flags[32];
++  std::vector<uint8_t> heap_flags;
++  uint8_t* need_flip = stack_flags;
++  if (count > sizeof(stack_flags)) {
++    heap_flags.resize(count);
++    need_flip = heap_flags.data();
++  }
++
++  base::MutexGuard guard(g_ios_wx_mutex.Pointer());
++  auto* refcounts = GetIosWxPageRefcounts();
++  for (size_t i = 0; i < count; ++i) {
++    Address page = page_start_ + i * page_size;
++    auto it = refcounts->find(page);
++    CHECK(it != refcounts->end());
++    CHECK_GT(it->second, 0);
++    if (--it->second == 0) {
++      refcounts->erase(it);
++      need_flip[i] = 1;
++    } else {
++      need_flip[i] = 0;
++    }
++  }
++  IosMprotectCoalesced(page_start_, count, page_size, need_flip,
++                       PROT_READ | PROT_EXEC);
++}
++#endif  // V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++
+ #if V8_HAS_PKU_JIT_WRITE_PROTECT
+ 
+ // static
+diff --git a/deps/v8/src/common/code-memory-access.h b/deps/v8/src/common/code-memory-access.h
+index c4e18ae..346261c 100644
+--- a/deps/v8/src/common/code-memory-access.h
++++ b/deps/v8/src/common/code-memory-access.h
+@@ -126,6 +126,21 @@ class V8_NODISCARD RwxMemoryWriteScope {
+   V8_INLINE static void SetExecutable();
+ };
+ 
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++class V8_EXPORT V8_NODISCARD IosJitPageWriteScope final {
++ public:
++  IosJitPageWriteScope(Address addr, size_t size);
++  ~IosJitPageWriteScope();
++
++  IosJitPageWriteScope(const IosJitPageWriteScope&) = delete;
++  IosJitPageWriteScope& operator=(const IosJitPageWriteScope&) = delete;
++
++ private:
++  Address page_start_;
++  size_t page_size_bytes_;
++};
++#endif  // V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++
+ class WritableJitPage;
+ class WritableJitAllocation;
+ class WritableJumpTablePair;
+@@ -475,6 +490,9 @@ class WritableJitAllocation {
+   // above.
+   std::optional<RwxMemoryWriteScope> write_scope_;
+   std::optional<ThreadIsolation::JitPageReference> page_ref_;
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++  std::optional<IosJitPageWriteScope> ios_write_scope_;
++#endif
+   const ThreadIsolation::JitAllocation allocation_;
+   bool enforce_write_api_ = false;
+ 
+@@ -543,6 +561,9 @@ class WritableJitPage {
+  private:
+   RwxMemoryWriteScope write_scope_;
+   ThreadIsolation::JitPageReference page_ref_;
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++  IosJitPageWriteScope ios_write_scope_;
++#endif
+ };
+ 
+ #ifdef V8_ENABLE_WEBASSEMBLY
+@@ -583,6 +604,10 @@ class V8_EXPORT_PRIVATE WritableJumpTablePair {
+   std::optional<std::pair<ThreadIsolation::JitPageReference,
+                           ThreadIsolation::JitPageReference>>
+       jump_table_pages_;
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++  std::optional<IosJitPageWriteScope> ios_write_scope_jt_;
++  std::optional<IosJitPageWriteScope> ios_write_scope_fjt_;
++#endif
+ 
+   friend class ThreadIsolation;
+ };
+diff --git a/deps/v8/src/flags/flag-definitions.h b/deps/v8/src/flags/flag-definitions.h
+index 730f190..90b3195 100644
+--- a/deps/v8/src/flags/flag-definitions.h
++++ b/deps/v8/src/flags/flag-definitions.h
+@@ -1665,7 +1665,8 @@ DEFINE_BOOL(wasm_async_compilation, true,
+ DEFINE_NEG_IMPLICATION(single_threaded, wasm_async_compilation)
+ DEFINE_BOOL(wasm_test_streaming, false,
+             "use streaming compilation instead of async compilation for tests")
+-DEFINE_BOOL(wasm_native_module_cache, true, "enable the native module cache")
++DEFINE_BOOL(wasm_native_module_cache, !V8_HAS_IOS_WX_JIT_WRITE_PROTECT,
++            "enable the native module cache")
+ // The actual value used at runtime is clamped to kV8MaxWasmMemory{32,64}Pages.
+ DEFINE_UINT(wasm_max_mem_pages, kMaxUInt32,
+             "maximum number of 64KiB memory pages per wasm memory")
+@@ -1675,7 +1676,7 @@ DEFINE_UINT(wasm_max_committed_code_mb, kMaxCommittedWasmCodeMB,
+             "maximum committed code space for wasm (in MB)")
+ DEFINE_UINT(wasm_max_code_space_size_mb, kDefaultMaxWasmCodeSpaceSizeMb,
+             "maximum size of a single wasm code space")
+-DEFINE_BOOL(wasm_tier_up, true,
++DEFINE_BOOL(wasm_tier_up, !V8_HAS_IOS_WX_JIT_WRITE_PROTECT,
+             "enable tier up to the optimizing compiler (requires --liftoff to "
+             "have an effect)")
+ DEFINE_BOOL(wasm_dynamic_tiering, true,
+@@ -1890,10 +1891,10 @@ DEFINE_BOOL(print_wasm_code, false, "print WebAssembly code")
+ DEFINE_INT(print_wasm_code_function_index, -1,
+            "print WebAssembly code for function at index")
+ DEFINE_BOOL(print_wasm_stub_code, false, "print WebAssembly stub code")
+-DEFINE_BOOL(asm_wasm_lazy_compilation, true,
++DEFINE_BOOL(asm_wasm_lazy_compilation, !V8_HAS_IOS_WX_JIT_WRITE_PROTECT,
+             "enable lazy compilation for asm.js translated to wasm (see "
+             "--validate-asm)")
+-DEFINE_BOOL(wasm_lazy_compilation, true,
++DEFINE_BOOL(wasm_lazy_compilation, !V8_HAS_IOS_WX_JIT_WRITE_PROTECT,
+             "enable lazy compilation for all wasm modules")
+ DEFINE_DEBUG_BOOL(trace_wasm_lazy_compilation, false,
+                   "trace lazy compilation of wasm functions")
+diff --git a/deps/v8/src/flags/flags.cc b/deps/v8/src/flags/flags.cc
+index 0cdea77..ab6a176 100644
+--- a/deps/v8/src/flags/flags.cc
++++ b/deps/v8/src/flags/flags.cc
+@@ -1195,6 +1195,9 @@ void FlagList::ResolveContradictionsWhenFuzzing() {
+ 
+ // static
+ void FlagList::EnforceFlagImplications() {
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT && defined(V8_ENABLE_MAGLEV)
++  v8_flags.maglev_build_code_on_background = false;
++#endif
+   for (ImplicationProcessor proc; proc.EnforceImplications();) {
+     // Continue processing (recursive) implications. The processor has an
+     // internal limit to avoid endless recursion.
+diff --git a/deps/v8/src/heap/code-range.cc b/deps/v8/src/heap/code-range.cc
+index 8109348..d36cd81 100644
+--- a/deps/v8/src/heap/code-range.cc
++++ b/deps/v8/src/heap/code-range.cc
+@@ -96,12 +96,22 @@ bool CodeRange::InitReservation(v8::PageAllocator* page_allocator,
+     params.page_initialization_mode =
+         base::PageInitializationMode::kAllocatedPagesCanBeUninitialized;
+     params.page_freeing_mode = base::PageFreeingMode::kMakeInaccessible;
+-  } else {
++  }
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++  else {
++    params.permissions = PageAllocator::Permission::kNoAccess;
++    params.page_initialization_mode =
++        base::PageInitializationMode::kAllocatedPagesCanBeUninitialized;
++    params.page_freeing_mode = base::PageFreeingMode::kMakeInaccessible;
++  }
++#else
++  else {
+     params.permissions = PageAllocator::Permission::kNoAccessWillJitLater;
+     params.page_initialization_mode =
+         base::PageInitializationMode::kRecommitOnly;
+     params.page_freeing_mode = base::PageFreeingMode::kDiscard;
+   }
++#endif
+ 
+ #if defined(V8_TARGET_OS_IOS)
+   // We only get one shot at doing MAP_JIT on iOS. So we need to make it
+diff --git a/deps/v8/src/heap/heap.cc b/deps/v8/src/heap/heap.cc
+index 9fbee15..359ae03 100644
+--- a/deps/v8/src/heap/heap.cc
++++ b/deps/v8/src/heap/heap.cc
+@@ -3613,6 +3613,12 @@ void Heap::Unmark() {
+   auto unmark_space = [](auto& space) {
+     for (auto* page : space) {
+       page->marking_bitmap()->template Clear<AccessMode::NON_ATOMIC>();
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++      std::optional<IosJitPageWriteScope> ios_scope;
++      if (page->Chunk()->executable()) {
++        ios_scope.emplace(page->ChunkAddress(), sizeof(MemoryChunk));
++      }
++#endif
+       page->Chunk()->SetMajorGCInProgress();
+       page->SetLiveBytes(0);
+     }
+@@ -3642,6 +3648,12 @@ void Heap::DeactivateMajorGCInProgressFlag() {
+ 
+   auto deactivate_space = [](auto& space) {
+     for (auto* metadata : space) {
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++      std::optional<IosJitPageWriteScope> ios_scope;
++      if (metadata->Chunk()->executable()) {
++        ios_scope.emplace(metadata->ChunkAddress(), sizeof(MemoryChunk));
++      }
++#endif
+       metadata->Chunk()->ResetMajorGCInProgress();
+     }
+   };
+diff --git a/deps/v8/src/heap/mark-compact.cc b/deps/v8/src/heap/mark-compact.cc
+index 0da8760..231cff7 100644
+--- a/deps/v8/src/heap/mark-compact.cc
++++ b/deps/v8/src/heap/mark-compact.cc
+@@ -5998,8 +5998,14 @@ void MarkCompactCollector::ResetAndRelinkBlackAllocatedPage(
+   DCHECK_GE(page->allocated_bytes(), 0);
+   DCHECK(page->marking_bitmap()->IsClean());
+   std::optional<RwxMemoryWriteScope> scope;
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++  std::optional<IosJitPageWriteScope> ios_scope;
++#endif
+   if (page->Chunk()->InCodeSpace()) {
+     scope.emplace("For writing flags.");
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++    ios_scope.emplace(page->ChunkAddress(), sizeof(MemoryChunk));
++#endif
+   }
+   page->Chunk()->ClearFlagUnlocked(MemoryChunk::BLACK_ALLOCATED);
+   space->IncreaseAllocatedBytes(page->allocated_bytes(), page);
+@@ -6170,6 +6176,10 @@ void MarkCompactCollector::Sweep() {
+   }
+ 
+   sweeper_->StartMajorSweeping();
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++  sweeper_->ParallelSweepSpace(CODE_SPACE,
++                               Sweeper::SweepingMode::kLazyOrConcurrent);
++#endif
+ }
+ 
+ RootMarkingVisitor::RootMarkingVisitor(MarkCompactCollector* collector)
+diff --git a/deps/v8/src/heap/memory-allocator.cc b/deps/v8/src/heap/memory-allocator.cc
+index cb1c27c..75cde76 100644
+--- a/deps/v8/src/heap/memory-allocator.cc
++++ b/deps/v8/src/heap/memory-allocator.cc
+@@ -427,6 +427,10 @@ PageMetadata* MemoryAllocator::AllocatePage(
+   }
+   if (executable) {
+     RwxMemoryWriteScope scope("Initialize a new MemoryChunk.");
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++    IosJitPageWriteScope ios_scope(reinterpret_cast<Address>(chunk_info->chunk),
++                                   sizeof(MemoryChunk));
++#endif
+     chunk = new (chunk_info->chunk) MemoryChunk(flags, metadata);
+   } else {
+     chunk = new (chunk_info->chunk) MemoryChunk(flags, metadata);
+@@ -493,6 +497,10 @@ LargePageMetadata* MemoryAllocator::AllocateLargePage(
+   MemoryChunk::MainThreadFlags flags = metadata->InitialFlags(executable);
+   if (executable) {
+     RwxMemoryWriteScope scope("Initialize a new MemoryChunk.");
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++    IosJitPageWriteScope ios_scope(reinterpret_cast<Address>(chunk_info->chunk),
++                                   sizeof(MemoryChunk));
++#endif
+     chunk = new (chunk_info->chunk) MemoryChunk(flags, metadata);
+   } else {
+     chunk = new (chunk_info->chunk) MemoryChunk(flags, metadata);
+diff --git a/deps/v8/src/heap/memory-chunk.cc b/deps/v8/src/heap/memory-chunk.cc
+index 1f8cbd2..eb619f8 100644
+--- a/deps/v8/src/heap/memory-chunk.cc
++++ b/deps/v8/src/heap/memory-chunk.cc
+@@ -180,6 +180,9 @@ size_t MemoryChunk::OffsetMaybeOutOfRange(Address addr) const {
+ void MemoryChunk::SetFlagSlow(Flag flag) {
+   if (executable()) {
+     RwxMemoryWriteScope scope("Set a MemoryChunk flag in executable memory.");
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++    IosJitPageWriteScope ios_scope(address(), sizeof(MemoryChunk));
++#endif
+     SetFlagUnlocked(flag);
+   } else {
+     SetFlagNonExecutable(flag);
+@@ -189,6 +192,9 @@ void MemoryChunk::SetFlagSlow(Flag flag) {
+ void MemoryChunk::ClearFlagSlow(Flag flag) {
+   if (executable()) {
+     RwxMemoryWriteScope scope("Clear a MemoryChunk flag in executable memory.");
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++    IosJitPageWriteScope ios_scope(address(), sizeof(MemoryChunk));
++#endif
+     ClearFlagUnlocked(flag);
+   } else {
+     ClearFlagNonExecutable(flag);
+@@ -254,6 +260,12 @@ void MemoryChunk::SetOldGenerationPageFlags(MarkingMode marking_mode,
+     }
+   }
+ 
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++  std::optional<IosJitPageWriteScope> ios_scope;
++  if (executable()) {
++    ios_scope.emplace(address(), sizeof(MemoryChunk));
++  }
++#endif
+   SetFlagsUnlocked(flags_to_set, flags_to_set);
+   ClearFlagsUnlocked(flags_to_clear);
+ }
+diff --git a/deps/v8/src/heap/mutable-page-metadata.h b/deps/v8/src/heap/mutable-page-metadata.h
+index 40a693f..161e8b2 100644
+--- a/deps/v8/src/heap/mutable-page-metadata.h
++++ b/deps/v8/src/heap/mutable-page-metadata.h
+@@ -62,8 +62,12 @@ class MutablePageMetadata : public MemoryChunkMetadata {
+   static const int kPageSize = kRegularPageSize;
+ 
+   static PageAllocator::Permission GetCodeModificationPermission() {
+-    return v8_flags.jitless ? PageAllocator::kReadWrite
+-                            : PageAllocator::kReadWriteExecute;
++    if (v8_flags.jitless) return PageAllocator::kReadWrite;
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++    return PageAllocator::kReadExecute;
++#else
++    return PageAllocator::kReadWriteExecute;
++#endif
+   }
+ 
+   static inline void MoveExternalBackingStoreBytes(
+diff --git a/deps/v8/src/heap/sweeper.cc b/deps/v8/src/heap/sweeper.cc
+index 02c080b..85e60d6 100644
+--- a/deps/v8/src/heap/sweeper.cc
++++ b/deps/v8/src/heap/sweeper.cc
+@@ -162,6 +162,9 @@ class Sweeper::MajorSweeperJob final : public JobTask {
+       DCHECK_LE(FIRST_SWEEPABLE_SPACE, space_id);
+       DCHECK_LE(space_id, LAST_SWEEPABLE_SPACE);
+       DCHECK_NE(NEW_SPACE, space_id);
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++      if (space_id == CODE_SPACE) continue;
++#endif
+       if (!concurrent_sweeper.ConcurrentSweepSpace(space_id, delegate)) return;
+     }
+   }
+@@ -957,8 +960,14 @@ void Sweeper::ZeroOrDiscardUnusedMemory(PageMetadata* page, Address addr,
+   DCHECK(page->ContainsLimit(unused_end));
+ 
+   std::optional<RwxMemoryWriteScope> scope;
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++  std::optional<IosJitPageWriteScope> ios_scope;
++#endif
+   if (page->Chunk()->executable()) {
+     scope.emplace("For zeroing unused memory.");
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++    ios_scope.emplace(unused_start, unused_end - unused_start);
++#endif
+   }
+   const std::optional<base::AddressRegion> discard_area =
+       ComputeDiscardMemoryArea(unused_start, unused_end);
+diff --git a/deps/v8/src/trap-handler/trap-handler.h b/deps/v8/src/trap-handler/trap-handler.h
+index bd6f195..a32dab2 100644
+--- a/deps/v8/src/trap-handler/trap-handler.h
++++ b/deps/v8/src/trap-handler/trap-handler.h
+@@ -22,7 +22,7 @@ namespace v8::internal::trap_handler {
+ #define V8_TRAP_HANDLER_SUPPORTED true
+ // Arm64 (non-simulator) on Linux, Windows, MacOS.
+ #elif V8_TARGET_ARCH_ARM64 && V8_HOST_ARCH_ARM64 && \
+-    ((V8_OS_LINUX && !V8_OS_ANDROID) || V8_OS_WIN || V8_OS_DARWIN)
++    ((V8_OS_LINUX && !V8_OS_ANDROID) || V8_OS_WIN || (V8_OS_DARWIN && !V8_OS_IOS))
+ #define V8_TRAP_HANDLER_SUPPORTED true
+ // Arm64 simulator on x64 on Linux, Mac, or Windows.
+ //
+diff --git a/deps/v8/src/wasm/wasm-code-manager.cc b/deps/v8/src/wasm/wasm-code-manager.cc
+index 489a30d..31432fd 100644
+--- a/deps/v8/src/wasm/wasm-code-manager.cc
++++ b/deps/v8/src/wasm/wasm-code-manager.cc
+@@ -817,6 +817,9 @@ base::Vector<uint8_t> WasmCodeAllocator::AllocateForCode(
+ }
+ 
+ base::Vector<uint8_t> WasmCodeAllocator::AllocateForWrapper(size_t size) {
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++  size = RoundUp(size, CommitPageSize());
++#endif
+   return AllocateForCodeInRegion(nullptr, size, kUnrestrictedRegion);
+ }
+ 
+@@ -2168,9 +2171,14 @@ void WasmCodeManager::Commit(base::AddressRegion region) {
+ 
+   TRACE_HEAP("Setting rwx permissions for 0x%" PRIxPTR ":0x%" PRIxPTR "\n",
+              region.begin(), region.end());
++#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT
++  bool success = SetPermissions(GetPlatformPageAllocator(), region.begin(),
++                                region.size(), PageAllocator::kReadExecute);
++#else
+   bool success = GetPlatformPageAllocator()->RecommitPages(
+       reinterpret_cast<void*>(region.begin()), region.size(),
+       PageAllocator::kReadWriteExecute);
++#endif
+ 
+   if (V8_UNLIKELY(!success)) {
+     auto oom_detail = base::FormattedString{} << "region size: "

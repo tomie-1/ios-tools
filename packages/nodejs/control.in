@@ -1,0 +1,12 @@
+Package: nodejs
+Name: Node.js
+Version: @NODE_VERSION@
+Architecture: iphoneos-arm64e
+Section: Development
+Maintainer: tomie-1 <tomie-1@users.noreply.github.com>
+Homepage: https://github.com/tomie-1/ios-tools
+Depends: firmware (>= 15.0), roothide (>= 0.1.0), libiosexec1 (>= 1.3.1-2), coreutils, dash
+Provides: npm (= @NPM_VERSION@)
+Conflicts: npm, nodejs-lts
+Description: JavaScript runtime for iOS
+ Includes npm, npx and the Node.js headers for RootHide.

@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-. "$(dirname "$0")/../nodejs/versions"
+. "$(dirname "$0")/../../packages/nodejs/versions"
 bindir=${NODE_TEST_BINDIR:-/usr/bin}
 for tool in node npm npx; do
   test "$(command -v "$tool")" = "$bindir/$tool"

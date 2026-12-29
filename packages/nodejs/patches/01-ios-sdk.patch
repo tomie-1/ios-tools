@@ -1,0 +1,139 @@
+diff --git a/common.gypi b/common.gypi
+index b772d92..3f59495 100644
+--- a/common.gypi
++++ b/common.gypi
+@@ -749,6 +749,11 @@
+           }],
+         ],
+       }],
++      ['OS=="ios"', {
++        'link_settings': { 'libraries': [
++          '-framework CoreFoundation', '-framework Security', '-framework CoreServices',
++        ] },
++      }],
+       ['OS=="mac"', {
+         'defines': ['_DARWIN_USE_64_BIT_INODE=1'],
+         'xcode_settings': {
+diff --git a/deps/cares/config/darwin/ares_config.h b/deps/cares/config/darwin/ares_config.h
+index 6187024..ccd8086 100644
+--- a/deps/cares/config/darwin/ares_config.h
++++ b/deps/cares/config/darwin/ares_config.h
+@@ -329,7 +329,7 @@
+ #define HAVE_SYS_PARAM_H 1
+ 
+ /* Define to 1 if you have the <sys/random.h> header file. */
+-#define HAVE_SYS_RANDOM_H 1
++/* iOS SDK: use arc4random_buf. */
+ 
+ /* Define to 1 if you have the <sys/select.h> header file. */
+ #define HAVE_SYS_SELECT_H 1
+diff --git a/deps/v8/src/profiler/output-stream-writer.h b/deps/v8/src/profiler/output-stream-writer.h
+index 208018d..85ff0d1 100644
+--- a/deps/v8/src/profiler/output-stream-writer.h
++++ b/deps/v8/src/profiler/output-stream-writer.h
+@@ -7,6 +7,7 @@
+ 
+ #include <algorithm>
+ #include <charconv>
++#include <cstdio>
+ #include <string>
+ #include <system_error>
+ 
+@@ -50,6 +51,13 @@ class OutputStreamWriter {
+       MaybeWriteChunk();
+     }
+   }
++  void AddNumber(double value) {
++    char text[64];
++    int n = std::snprintf(text, sizeof text, "%.17g", value);
++    CHECK_GT(n, 0);
++    CHECK_LT(n, static_cast<int>(sizeof text));
++    AddString(text);
++  }
+   template <typename T>
+   void AddNumber(T n) {
+     std::to_chars_result result =
+diff --git a/src/crypto/crypto_context.cc b/src/crypto/crypto_context.cc
+index 9243af8..de92b14 100644
+--- a/src/crypto/crypto_context.cc
++++ b/src/crypto/crypto_context.cc
+@@ -21,7 +21,7 @@
+ #include <openssl/rand.h>
+ #include <openssl/x509.h>
+ #include <openssl/x509v3.h>
+-#ifdef __APPLE__
++#if defined(__APPLE__) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+ #include <Security/Security.h>
+ #endif
+ 
+@@ -353,7 +353,7 @@ bool isSelfIssued(X509* cert) {
+ // Licensed under a BSD-style license
+ // See https://chromium.googlesource.com/chromium/src/+/HEAD/LICENSE for
+ // details.
+-#ifdef __APPLE__
++#if defined(__APPLE__) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+ TrustStatus IsTrustDictionaryTrustedForPolicy(CFDictionaryRef trust_dict,
+                                               bool is_self_issued) {
+   // Trust settings may be scoped to a single application
+@@ -923,7 +923,7 @@ static std::vector<X509*>& GetBundledRootCertificates() {
+ 
+ static std::vector<X509*> InitializeSystemStoreCertificates() {
+   std::vector<X509*> system_store_certs;
+-#ifdef __APPLE__
++#if defined(__APPLE__) && !defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+   ReadMacOSKeychainCertificates(&system_store_certs);
+ #endif
+ #ifdef _WIN32
+diff --git a/tools/gyp/pylib/gyp/generator/make.py b/tools/gyp/pylib/gyp/generator/make.py
+index 16b6f4e..e8ecb34 100644
+--- a/tools/gyp/pylib/gyp/generator/make.py
++++ b/tools/gyp/pylib/gyp/generator/make.py
+@@ -156,7 +156,7 @@ cmd_alink_thin = rm -f $@ && $(AR.$(TOOLSET)) crsT $@ $(filter %.o,$^)
+ # special "figure out circular dependencies" flags around the entire
+ # input list during linking.
+ quiet_cmd_link = LINK($(TOOLSET)) $@
+-cmd_link = $(LINK.$(TOOLSET)) -o $@ $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -Wl,--start-group $(LD_INPUTS) $(LIBS) -Wl,--end-group
++cmd_link = $(LINK.$(TOOLSET)) -o $@ $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) $(LD_INPUTS) $(LIBS)
+ 
+ # Note: this does not handle spaces in paths
+ define xargs
+@@ -203,7 +203,7 @@ quiet_cmd_solink = SOLINK($(TOOLSET)) $@
+ cmd_solink = $(LINK.$(TOOLSET)) -o $@ -shared $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -Wl,-soname=$(@F) -Wl,--whole-archive $(LD_INPUTS) -Wl,--no-whole-archive $(LIBS)
+ 
+ quiet_cmd_solink_module = SOLINK_MODULE($(TOOLSET)) $@
+-cmd_solink_module = $(LINK.$(TOOLSET)) -o $@ -shared $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -Wl,-soname=$(@F) -Wl,--start-group $(filter-out FORCE_DO_CMD, $^) -Wl,--end-group $(LIBS)
++cmd_solink_module = $(LINK.$(TOOLSET)) -o $@ -shared $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -Wl,-soname=$(@F) $(filter-out FORCE_DO_CMD, $^) $(LIBS)
+ """  # noqa: E501
+ 
+ LINK_COMMANDS_MAC = """\
+@@ -257,8 +257,8 @@ endef
+ # input list during linking.
+ quiet_cmd_link = LINK($(TOOLSET)) $@
+ quiet_cmd_link_host = LINK($(TOOLSET)) $@
+-cmd_link = $(LINK.$(TOOLSET)) $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -o $@ -Wl,--start-group $(LD_INPUTS) -Wl,--end-group $(LIBS)
+-cmd_link_host = $(LINK.$(TOOLSET)) $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -o $@ -Wl,--start-group $(LD_INPUTS) -Wl,--end-group $(LIBS)
++cmd_link = $(LINK.$(TOOLSET)) $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -o $@ $(LD_INPUTS) $(LIBS)
++cmd_link_host = $(LINK.$(TOOLSET)) $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -o $@ $(LD_INPUTS) $(LIBS)
+ 
+ # Other shared-object link notes:
+ # - Set SONAME to the library filename so our binaries don't reference
+@@ -267,7 +267,7 @@ quiet_cmd_solink = SOLINK($(TOOLSET)) $@
+ cmd_solink = $(LINK.$(TOOLSET)) -shared $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -Wl,-soname=$(@F) -o $@ -Wl,--whole-archive $(LD_INPUTS) -Wl,--no-whole-archive $(LIBS)
+ 
+ quiet_cmd_solink_module = SOLINK_MODULE($(TOOLSET)) $@
+-cmd_solink_module = $(LINK.$(TOOLSET)) -shared $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -Wl,-soname=$(@F) -o $@ -Wl,--start-group $(filter-out FORCE_DO_CMD, $^) -Wl,--end-group $(LIBS)
++cmd_solink_module = $(LINK.$(TOOLSET)) -shared $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -Wl,-soname=$(@F) -o $@ $(filter-out FORCE_DO_CMD, $^) $(LIBS)
+ quiet_cmd_solink_module_host = SOLINK_MODULE($(TOOLSET)) $@
+ cmd_solink_module_host = $(LINK.$(TOOLSET)) -shared $(GYP_LDFLAGS) $(LDFLAGS.$(TOOLSET)) -Wl,-soname=$(@F) -o $@ $(filter-out FORCE_DO_CMD, $^) $(LIBS)
+ """  # noqa: E501
+@@ -2470,8 +2470,8 @@ def GenerateOutput(target_list, target_dicts, data, params):
+     # wasm-ld doesn't support --start-group/--end-group
+     link_commands = LINK_COMMANDS_LINUX
+     if flavor in ["wasi", "wasm"]:
+-        link_commands = link_commands.replace(" -Wl,--start-group", "").replace(
+-            " -Wl,--end-group", ""
++        link_commands = link_commands.replace("", "").replace(
++            "", ""
+         )
+ 
+     CC_target = replace_sep(GetEnvironFallback(("CC_target", "CC"), "$(CC)"))

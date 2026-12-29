@@ -1,0 +1,142 @@
+diff --git a/src/node_file.cc b/src/node_file.cc
+index f6e13c7..69fa2a1 100644
+--- a/src/node_file.cc
++++ b/src/node_file.cc
+@@ -47,6 +47,10 @@
+ #include <cerrno>
+ #include <cstdio>
+ #include <filesystem>
++#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++#include <cstdlib>
++#include <dlfcn.h>
++#endif
+ 
+ #if defined(__MINGW32__) || defined(_MSC_VER)
+ #include <io.h>
+@@ -1786,6 +1790,38 @@ static void ClearReadOnlyAttributeW(const std::filesystem::path& path,
+ }
+ #endif
+ 
++#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++static std::filesystem::path ToRootHideNativePath(
++    const std::filesystem::path& path) {
++  using AllocFn = const char* (*)(const char*);
++  static AllocFn jbroot_alloc_fn =
++      reinterpret_cast<AllocFn>(dlsym(RTLD_DEFAULT, "jbroot_alloc"));
++  if (jbroot_alloc_fn == nullptr) return path;
++  int saved_errno = errno;
++  const char* mapped = jbroot_alloc_fn(path.c_str());
++  errno = saved_errno;
++  if (mapped == nullptr) return path;
++  std::filesystem::path result(mapped);
++  free(const_cast<char*>(mapped));
++  return result;
++}
++
++static std::string ToRootHideVirtualPath(const std::filesystem::path& path) {
++  using AllocFn = const char* (*)(const char*);
++  static AllocFn rootfs_alloc_fn =
++      reinterpret_cast<AllocFn>(dlsym(RTLD_DEFAULT, "rootfs_alloc"));
++  std::string utf8 = ConvertPathToUTF8(path);
++  if (rootfs_alloc_fn == nullptr) return utf8;
++  int saved_errno = errno;
++  const char* mapped = rootfs_alloc_fn(utf8.c_str());
++  errno = saved_errno;
++  if (mapped == nullptr) return utf8;
++  std::string result(mapped);
++  free(const_cast<char*>(mapped));
++  return result;
++}
++#endif
++
+ static void RmSync(const FunctionCallbackInfo<Value>& args) {
+   Environment* env = Environment::GetCurrent(args);
+   Isolate* isolate = env->isolate();
+@@ -1797,7 +1833,11 @@ static void RmSync(const FunctionCallbackInfo<Value>& args) {
+   ToNamespacedPath(env, &path);
+   THROW_IF_INSUFFICIENT_PERMISSIONS(
+       env, permission::PermissionScope::kFileSystemWrite, path.ToStringView());
++#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++  auto file_path = ToRootHideNativePath(path.ToPath());
++#else
+   auto file_path = path.ToPath();
++#endif
+   std::error_code error;
+   auto file_status = std::filesystem::symlink_status(file_path, error);
+ 
+@@ -3596,7 +3636,11 @@ static void CpSyncCheckPaths(const FunctionCallbackInfo<Value>& args) {
+   THROW_IF_INSUFFICIENT_PERMISSIONS(
+       env, permission::PermissionScope::kFileSystemRead, src.ToStringView());
+ 
++#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++  auto src_path = ToRootHideNativePath(src.ToPath());
++#else
+   auto src_path = src.ToPath();
++#endif
+ 
+   BufferValue dest(isolate, args[1]);
+   CHECK_NOT_NULL(*dest);
+@@ -3604,7 +3648,11 @@ static void CpSyncCheckPaths(const FunctionCallbackInfo<Value>& args) {
+   THROW_IF_INSUFFICIENT_PERMISSIONS(
+       env, permission::PermissionScope::kFileSystemWrite, dest.ToStringView());
+ 
++#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++  auto dest_path = ToRootHideNativePath(dest.ToPath());
++#else
+   auto dest_path = dest.ToPath();
++#endif
+   bool dereference = args[2]->IsTrue();
+   bool recursive = args[3]->IsTrue();
+ 
+@@ -3729,7 +3777,11 @@ static bool CopyUtimes(const std::filesystem::path& src,
+   uv_fs_t req;
+   auto cleanup = OnScopeLeave([&req]() { uv_fs_req_cleanup(&req); });
+ 
++#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++  auto src_path_str = ToRootHideVirtualPath(src);
++#else
+   auto src_path_str = ConvertPathToUTF8(src);
++#endif
+   int result = uv_fs_stat(nullptr, &req, src_path_str.c_str(), nullptr);
+   if (is_uv_error(result)) {
+     env->ThrowUVException(result, "stat", nullptr, src_path_str.c_str());
+@@ -3740,7 +3792,11 @@ static bool CopyUtimes(const std::filesystem::path& src,
+   const double source_atime = s->st_atim.tv_sec + s->st_atim.tv_nsec / 1e9;
+   const double source_mtime = s->st_mtim.tv_sec + s->st_mtim.tv_nsec / 1e9;
+ 
++#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++  auto dest_file_path_str = ToRootHideVirtualPath(dest);
++#else
+   auto dest_file_path_str = ConvertPathToUTF8(dest);
++#endif
+   int utime_result = uv_fs_utime(nullptr,
+                                  &req,
+                                  dest_file_path_str.c_str(),
+@@ -3781,8 +3837,13 @@ static void CpSyncOverrideFile(const FunctionCallbackInfo<Value>& args) {
+   THROW_IF_INSUFFICIENT_PERMISSIONS(
+       env, permission::PermissionScope::kFileSystemWrite, dest.ToStringView());
+ 
++#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++  auto src_path = ToRootHideNativePath(src.ToPath());
++  auto dest_path = ToRootHideNativePath(dest.ToPath());
++#else
+   auto src_path = src.ToPath();
+   auto dest_path = dest.ToPath();
++#endif
+ 
+   std::error_code error;
+ 
+@@ -3854,8 +3915,13 @@ static void CpSyncCopyDir(const FunctionCallbackInfo<Value>& args) {
+   bool verbatim_symlinks = args[5]->IsTrue();
+   bool preserve_timestamps = args[6]->IsTrue();
+ 
++#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++  auto src_path = ToRootHideNativePath(src.ToPath());
++  auto dest_path = ToRootHideNativePath(dest.ToPath());
++#else
+   auto src_path = src.ToPath();
+   auto dest_path = dest.ToPath();
++#endif
+ 
+   std::error_code error;
+   const bool dest_existed = std::filesystem::exists(dest_path, error);

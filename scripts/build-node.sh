@@ -2,10 +2,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
-source nodejs/versions
+source packages/nodejs/versions
 mkdir -p build
 fetch() {
   local path=build/$1
+  if [ -e "$path" ]; then
+    echo "Use a fresh build directory. Existing checkout: $path" >&2
+    exit 1
+  fi
   git init -q "$path"
   git -C "$path" fetch -q --depth=1 "https://github.com/$2.git" "$3"
   git -C "$path" checkout -q --detach FETCH_HEAD
@@ -14,8 +18,8 @@ fetch() {
 fetch roothide roothide/libroothide "$ROOTHIDE_SHA"
 clang++ -std=c++11 build/roothide/symredirect.cpp -o build/symredirect
 fetch node nodejs/node "$NODE_SHA"
+"$root/packages/nodejs/prepare.sh" build/node
 cd build/node
-python3 "$root/nodejs/prepare.py" "$NPM_VERSION"
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
 target="-arch arm64 -isysroot $sdk -miphoneos-version-min=15.0"
 export CC="ccache clang $target" CXX="ccache clang++ -std=gnu++20 $target"

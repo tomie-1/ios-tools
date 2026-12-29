@@ -1,0 +1,64 @@
+diff --git a/deps/uv/src/unix/process.c b/deps/uv/src/unix/process.c
+index 539e7d9..bd4259f 100644
+--- a/deps/uv/src/unix/process.c
++++ b/deps/uv/src/unix/process.c
+@@ -422,6 +422,9 @@ typedef struct uv__posix_spawn_fncs_tag {
+   struct {
+     int (*addchdir_np)(const posix_spawn_file_actions_t *, const char *);
+   } file_actions;
++#if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++  const char* (*jbroot_alloc)(const char*);
++#endif
+ } uv__posix_spawn_fncs_t;
+ 
+ 
+@@ -432,8 +435,25 @@ static int posix_spawn_can_use_setsid;
+ 
+ static void uv__spawn_init_posix_spawn_fncs(void) {
+   /* Try to locate all non-portable functions at runtime */
++#if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++  posix_spawn_fncs.jbroot_alloc = dlsym(RTLD_DEFAULT, "jbroot_alloc");
++  if (posix_spawn_fncs.jbroot_alloc != NULL) {
++    void* libsystem = dlopen("/usr/lib/libSystem.B.dylib",
++                             RTLD_LAZY | RTLD_NOLOAD);
++    if (libsystem != NULL) {
++      posix_spawn_fncs.file_actions.addchdir_np =
++        dlsym(libsystem, "posix_spawn_file_actions_addchdir_np");
++    }
++  }
++  if (posix_spawn_fncs.file_actions.addchdir_np == NULL) {
++    posix_spawn_fncs.jbroot_alloc = NULL;
++    posix_spawn_fncs.file_actions.addchdir_np =
++      dlsym(RTLD_DEFAULT, "posix_spawn_file_actions_addchdir_np");
++  }
++#else
+   posix_spawn_fncs.file_actions.addchdir_np =
+     dlsym(RTLD_DEFAULT, "posix_spawn_file_actions_addchdir_np");
++#endif
+ }
+ 
+ 
+@@ -562,7 +582,23 @@ static int uv__spawn_set_posix_spawn_file_actions(
+       goto error;
+     }
+ 
++#if defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
++    if (posix_spawn_fncs->jbroot_alloc != NULL) {
++      int saved_errno = errno;
++      const char* mapped_cwd = posix_spawn_fncs->jbroot_alloc(options->cwd);
++      errno = saved_errno;
++      if (mapped_cwd == NULL) {
++        err = ENOMEM;
++        goto error;
++      }
++      err = posix_spawn_fncs->file_actions.addchdir_np(actions, mapped_cwd);
++      free((void*) mapped_cwd);
++    } else {
++      err = posix_spawn_fncs->file_actions.addchdir_np(actions, options->cwd);
++    }
++#else
+     err = posix_spawn_fncs->file_actions.addchdir_np(actions, options->cwd);
++#endif
+     if (err != 0)
+       goto error;
+   }
