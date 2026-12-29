@@ -621,6 +621,20 @@ DEFINE_BOOL(wasm_lazy_compilation, !V8_HAS_IOS_WX_JIT_WRITE_PROTECT,
             "enable lazy compilation for all wasm modules")""",
 )
 
+# (2l) flags.cc: keep Maglev codegen/deopt on background threads, but build the
+# final InstructionStream on the main thread so V8Worker never flips a live
+# CODE_SPACE page to RW while the mutator thread is executing it.
+change(
+    "deps/v8/src/flags/flags.cc",
+    """void FlagList::EnforceFlagImplications() {
+  for (ImplicationProcessor proc; proc.EnforceImplications();) {""",
+    """void FlagList::EnforceFlagImplications() {
+#if V8_HAS_IOS_WX_JIT_WRITE_PROTECT && defined(V8_ENABLE_MAGLEV)
+  v8_flags.maglev_build_code_on_background = false;
+#endif
+  for (ImplicationProcessor proc; proc.EnforceImplications();) {""",
+)
+
 # ---------------------------------------------------------------------------
 # 3. libuv native RootHide cwd translation (replaces npm-only JS workaround)
 # ---------------------------------------------------------------------------
@@ -726,4 +740,163 @@ change(
     if (err != 0)
       goto error;
   }""",
+)
+
+# ---------------------------------------------------------------------------
+# 4. Node std::filesystem RootHide path mapping (fs.rmSync & fs.cpSync)
+# ---------------------------------------------------------------------------
+# Apple's system libc++.1.dylib implements std::filesystem::* directly via raw
+# syscalls that symredirect cannot intercept. Translate paths once at the
+# std::filesystem boundary in src/node_file.cc so fs.rmSync and fs.cpSync work
+# natively on RootHide virtual (/var/mobile/..., /tmp/...) and real (/rootfs/...)
+# paths, and reverse-map back to virtual paths before uv_fs_* in CopyUtimes.
+change(
+    "src/node_file.cc",
+    """#include <filesystem>""",
+    """#include <filesystem>
+#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+#include <cstdlib>
+#include <dlfcn.h>
+#endif""",
+)
+change(
+    "src/node_file.cc",
+    """static void RmSync(const FunctionCallbackInfo<Value>& args) {""",
+    """#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+static std::filesystem::path ToRootHideNativePath(
+    const std::filesystem::path& path) {
+  using AllocFn = const char* (*)(const char*);
+  static AllocFn jbroot_alloc_fn =
+      reinterpret_cast<AllocFn>(dlsym(RTLD_DEFAULT, "jbroot_alloc"));
+  if (jbroot_alloc_fn == nullptr) return path;
+  int saved_errno = errno;
+  const char* mapped = jbroot_alloc_fn(path.c_str());
+  errno = saved_errno;
+  if (mapped == nullptr) return path;
+  std::filesystem::path result(mapped);
+  free(const_cast<char*>(mapped));
+  return result;
+}
+
+static std::string ToRootHideVirtualPath(const std::filesystem::path& path) {
+  using AllocFn = const char* (*)(const char*);
+  static AllocFn rootfs_alloc_fn =
+      reinterpret_cast<AllocFn>(dlsym(RTLD_DEFAULT, "rootfs_alloc"));
+  std::string utf8 = ConvertPathToUTF8(path);
+  if (rootfs_alloc_fn == nullptr) return utf8;
+  int saved_errno = errno;
+  const char* mapped = rootfs_alloc_fn(utf8.c_str());
+  errno = saved_errno;
+  if (mapped == nullptr) return utf8;
+  std::string result(mapped);
+  free(const_cast<char*>(mapped));
+  return result;
+}
+#endif
+
+static void RmSync(const FunctionCallbackInfo<Value>& args) {""",
+)
+change(
+    "src/node_file.cc",
+    """  auto file_path = path.ToPath();
+  std::error_code error;
+  auto file_status = std::filesystem::symlink_status(file_path, error);""",
+    """#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+  auto file_path = ToRootHideNativePath(path.ToPath());
+#else
+  auto file_path = path.ToPath();
+#endif
+  std::error_code error;
+  auto file_status = std::filesystem::symlink_status(file_path, error);""",
+)
+change(
+    "src/node_file.cc",
+    """  auto src_path = src.ToPath();
+
+  BufferValue dest(isolate, args[1]);
+  CHECK_NOT_NULL(*dest);
+  ToNamespacedPath(env, &dest);
+  THROW_IF_INSUFFICIENT_PERMISSIONS(
+      env, permission::PermissionScope::kFileSystemWrite, dest.ToStringView());
+
+  auto dest_path = dest.ToPath();
+  bool dereference = args[2]->IsTrue();""",
+    """#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+  auto src_path = ToRootHideNativePath(src.ToPath());
+#else
+  auto src_path = src.ToPath();
+#endif
+
+  BufferValue dest(isolate, args[1]);
+  CHECK_NOT_NULL(*dest);
+  ToNamespacedPath(env, &dest);
+  THROW_IF_INSUFFICIENT_PERMISSIONS(
+      env, permission::PermissionScope::kFileSystemWrite, dest.ToStringView());
+
+#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+  auto dest_path = ToRootHideNativePath(dest.ToPath());
+#else
+  auto dest_path = dest.ToPath();
+#endif
+  bool dereference = args[2]->IsTrue();""",
+)
+change(
+    "src/node_file.cc",
+    """  auto src_path_str = ConvertPathToUTF8(src);
+  int result = uv_fs_stat(nullptr, &req, src_path_str.c_str(), nullptr);""",
+    """#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+  auto src_path_str = ToRootHideVirtualPath(src);
+#else
+  auto src_path_str = ConvertPathToUTF8(src);
+#endif
+  int result = uv_fs_stat(nullptr, &req, src_path_str.c_str(), nullptr);""",
+)
+change(
+    "src/node_file.cc",
+    """  auto dest_file_path_str = ConvertPathToUTF8(dest);
+  int utime_result = uv_fs_utime(nullptr,""",
+    """#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+  auto dest_file_path_str = ToRootHideVirtualPath(dest);
+#else
+  auto dest_file_path_str = ConvertPathToUTF8(dest);
+#endif
+  int utime_result = uv_fs_utime(nullptr,""",
+)
+change(
+    "src/node_file.cc",
+    """  auto src_path = src.ToPath();
+  auto dest_path = dest.ToPath();
+
+  std::error_code error;
+
+  if (!std::filesystem::remove(dest_path, error)) {""",
+    """#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+  auto src_path = ToRootHideNativePath(src.ToPath());
+  auto dest_path = ToRootHideNativePath(dest.ToPath());
+#else
+  auto src_path = src.ToPath();
+  auto dest_path = dest.ToPath();
+#endif
+
+  std::error_code error;
+
+  if (!std::filesystem::remove(dest_path, error)) {""",
+)
+change(
+    "src/node_file.cc",
+    """  auto src_path = src.ToPath();
+  auto dest_path = dest.ToPath();
+
+  std::error_code error;
+  const bool dest_existed = std::filesystem::exists(dest_path, error);""",
+    """#if defined(__APPLE__) && defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+  auto src_path = ToRootHideNativePath(src.ToPath());
+  auto dest_path = ToRootHideNativePath(dest.ToPath());
+#else
+  auto src_path = src.ToPath();
+  auto dest_path = dest.ToPath();
+#endif
+
+  std::error_code error;
+  const bool dest_existed = std::filesystem::exists(dest_path, error);""",
 )

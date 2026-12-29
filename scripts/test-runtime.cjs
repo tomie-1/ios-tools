@@ -71,7 +71,24 @@ check('temporary cwd identity', () => {
     }
     const missing = cp.spawnSync(process.execPath,['-v'],{cwd:dir+'/missing',timeout:5000})
     assert.equal(missing.error?.code,'ENOENT')
-  } finally { fs.rmSync(dir,{recursive:true,force:true}) }
+  } finally {
+    fs.rmSync(dir,{recursive:true,force:true})
+    assert.equal(fs.existsSync(dir),false,'fs.rmSync must remove RootHide virtual directory')
+  }
+})
+check('fs.cpSync and fs.rmSync on RootHide', () => {
+  const src = fs.mkdtempSync('/var/mobile/ios-tools-cp-')
+  const dst = src + '-copy'
+  try {
+    fs.writeFileSync(src + '/file.txt', 'hello-roothide')
+    fs.cpSync(src, dst, { recursive: true, preserveTimestamps: true })
+    assert.equal(fs.readFileSync(dst + '/file.txt', 'utf8'), 'hello-roothide')
+  } finally {
+    fs.rmSync(src, { recursive: true, force: true })
+    fs.rmSync(dst, { recursive: true, force: true })
+  }
+  assert.equal(fs.existsSync(src), false)
+  assert.equal(fs.existsSync(dst), false)
 })
 async function main() {
   console.log(process.version,process.platform,process.arch)
