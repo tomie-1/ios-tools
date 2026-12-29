@@ -2,7 +2,7 @@
 
 ## GitHub Actions
 
-在 Actions 的 Node.js for RootHide 工作流中选择分支并手动运行。勾选 preflight 时只运行到 configure，完整构建会生成 deb、SHA256SUMS、文件列表和链接检查报告。工作流不自动发布到软件源。
+在 Actions 的 Node.js for RootHide 工作流中选择分支并手动运行。勾选 preflight 时只运行到 configure，完整构建会生成 deb、SHA256SUMS、文件列表和链接检查报告。在解压目录执行 `shasum -a 256 -c SHA256SUMS` 可校验 deb。
 
 ## 本地构建
 
@@ -18,10 +18,6 @@ scripts/package-node.sh
 源码和临时文件位于 `build/`，产物位于 `dist/`。若只修改 Debian 元数据，可在已有编译结果上重跑打包脚本。再次从源码构建时，使用新的工作树以免覆盖本地修改。
 
 构建脚本从 [版本清单](../packages/nodejs/versions) 读取提交和版本，在应用补丁前核对 Node 和 npm 版本。打包脚本检查可执行文件、头文件、架构、最低系统版本、链接库和签名。包架构为 `iphoneos-arm64e`，可执行文件为 iOS arm64。
-
-## 版本迁移
-
-`nodejs` 的包版本与 Node.js 上游版本一致。dpkg 将 `24.24.0` 排在 `24.24.0-5` 之前。已有修订版的设备需要保留原 deb，并手动安装一次新包。确认没有软件源继续提供旧修订版，否则包管理器可能再次推荐它。
 
 ## 真机验证
 

@@ -13,7 +13,7 @@
 
 iPhone 13 Pro Max，A15，iOS 15.5，Dopamine RootHide 0.1.0。最低编译目标为 iOS 15.0，其他机型和系统版本需要单独验证。
 
-历史基线为 [24.24.0-5](https://github.com/tomie-1/ios-tools/actions/runs/52553971424)。该版通过运行时、中文 ICU、Inspector、SQLite、子进程、文件复制与删除、npm 安装及并发 Worker 测试。新版应独立执行[真机验证](build.md#真机验证)。
+验证项目包括 JIT、WebAssembly、并发 Worker、中文 ICU、Inspector、SQLite、子进程、文件复制与删除，以及 npm 安装和脚本执行。参见[真机验证](build.md#真机验证)。
 
 ## 实现边界
 
@@ -21,4 +21,8 @@ iPhone 13 Pro Max，A15，iOS 15.5，Dopamine RootHide 0.1.0。最低编译目�
 - libuv 使用 RootHide 路径转换后调用系统接口。npm 沿用 Node.js 源码附带版本。
 - 使用 Node.js 内置根证书。包内不含 Corepack。签名项见 [entitlements.plist](../packages/nodejs/entitlements.plist)。
 
-详细实验和历史故障见[原始移植记录](https://github.com/tomie-1/ios-tools/blob/8a1e2d9/nodejs/porting.md)。移植参考 [openclaw-ios](https://github.com/j0shua-SYSON/openclaw-ios)、[nodejs-ios-roothide](https://github.com/MasLCH957/nodejs-ios-roothide) 和 [OwnGoal Stripe](https://github.com/owngoal-dev/owngoal-stripe)。
+## 上游与参考
+
+构建使用 [Node.js](https://github.com/nodejs/node) 源码和 [libroothide](https://github.com/roothide/libroothide) 的路径适配工具。Node.js 许可保留在包内的 `/usr/share/doc/nodejs/copyright`。
+
+移植参考 [openclaw-ios](https://github.com/j0shua-SYSON/openclaw-ios)、[nodejs-ios-roothide](https://github.com/MasLCH957/nodejs-ios-roothide) 和 [OwnGoal Stripe](https://github.com/owngoal-dev/owngoal-stripe)。
