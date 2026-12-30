@@ -31,7 +31,16 @@ trap 'rm -rf "$tmp" "$tmp-link"' EXIT
 real_tmp="/rootfs$(jbroot "$tmp")"
 "$GIT" -C "$real_tmp" log -1 --format=%s | grep -q '^initial$'
 
-echo "[4] HTTPS remote TLS via static curl + OpenSSL + /etc/ssl/cert.pem"
+echo "[4] Local submodule, checkout and recursive clone"
+parent="$tmp/parent with spaces"
+"$GIT" init -b main "$parent"
+"$GIT" -C "$parent" -c protocol.file.allow=always submodule add "$tmp" modules/sub
+"$GIT" -C "$parent" -c user.name=Test -c user.email=test@example.invalid commit -am "submodule"
+"$GIT" -C "$parent" submodule status | grep -q 'modules/sub'
+"$GIT" -c protocol.file.allow=always clone --recurse-submodules "$parent" "$tmp/recursive"
+cmp "$tmp/a.txt" "$tmp/recursive/modules/sub/a.txt"
+
+echo "[5] HTTPS remote TLS via static curl + OpenSSL + /etc/ssl/cert.pem"
 # Clear GIT_SSL_CAINFO to prove default /etc/ssl/cert.pem works out of the box.
 env -u GIT_SSL_CAINFO HOME="$tmp" "$GIT" ls-remote --heads https://github.com/tomie-1/ios-tools.git main | grep -q 'refs/heads/main'
 

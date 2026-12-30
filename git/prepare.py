@@ -38,3 +38,30 @@ change(
     "\tHAVE_PLATFORM_PROCINFO = YesPlease\n\tCOMPAT_OBJS += compat/darwin/procinfo.o",
     "\t# No Darwin process ancestry support on iOS",
 )
+
+# RootHide may prepend /rootfs after getcwd() has already filled the buffer.
+# A truncated result looks successful to Git, producing an incorrect gitdir.
+change("strbuf.c", "size_t guessed_len = 128;", "size_t guessed_len = PATH_MAX;")
+
+# For the shell commands installed by this Git build, pass the absolute helper
+# path as one argument to sh. Keep external commands on normal PATH lookup.
+change(
+    "git.c",
+    '\tstrvec_pushf(&cmd.args, "git-%s", argv[0]);\n\tstrvec_pushv(&cmd.args, argv + 1);',
+    '''\tif (!strcmp(argv[0], "submodule") ||
+\t    !strcmp(argv[0], "request-pull") ||
+\t    !strcmp(argv[0], "filter-branch") ||
+\t    !strcmp(argv[0], "mergetool") ||
+\t    !strcmp(argv[0], "difftool--helper") ||
+\t    !strcmp(argv[0], "merge-one-file") ||
+\t    !strcmp(argv[0], "merge-octopus") ||
+\t    !strcmp(argv[0], "merge-resolve") ||
+\t    !strcmp(argv[0], "quiltimport") ||
+\t    !strcmp(argv[0], "web--browse")) {
+\t\tstrvec_push(&cmd.args, SHELL_PATH);
+\t\tstrvec_pushf(&cmd.args, "%s/git-%s", git_exec_path(), argv[0]);
+\t} else {
+\t\tstrvec_pushf(&cmd.args, "git-%s", argv[0]);
+\t}
+\tstrvec_pushv(&cmd.args, argv + 1);''',
+)
