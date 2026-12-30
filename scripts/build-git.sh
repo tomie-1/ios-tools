@@ -48,6 +48,7 @@ NO_GETTEXT = YesPlease
 NO_TCLTK = YesPlease
 NO_PERL = YesPlease
 NO_PYTHON = YesPlease
+NO_RUST = YesPlease
 INSTALL_SYMLINKS = YesPlease
 NO_INSTALL_HARDLINKS = YesPlease
 RUNTIME_PREFIX = YesPlease
