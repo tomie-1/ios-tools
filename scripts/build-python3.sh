@@ -75,7 +75,7 @@ OPENSSL_LIBS="$DEPS/lib/libssl.a $DEPS/lib/libcrypto.a" \
   ac_cv_func_fexecve=no \
   ac_cv_func_utimensat=yes \
   ac_cv_func_futimens=yes \
-  ac_cv_func_getentropy=yes \
+  ac_cv_func_getentropy=no \
   py_cv_module__scproxy=n/a
 
 if [ "${PREFLIGHT:-false}" = true ]; then
@@ -83,5 +83,5 @@ if [ "${PREFLIGHT:-false}" = true ]; then
   exit 0
 fi
 
-make -j"$NCPU"
+make -k -j"$NCPU"
 make DESTDIR="$out" install

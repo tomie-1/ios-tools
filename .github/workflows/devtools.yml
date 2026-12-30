@@ -99,8 +99,9 @@ jobs:
           restore-keys: |
             git-ios-${{ runner.arch }}-${{ hashFiles('git/versions') }}-
             git-ios-${{ runner.arch }}-
-      - name: Cache static dependencies
-        uses: actions/cache@v4
+      - name: Restore static dependencies
+        id: deps
+        uses: actions/cache/restore@v4
         with:
           path: build/deps-git
           key: deps-git-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('git/versions', 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}
@@ -111,6 +112,12 @@ jobs:
           export CCACHE_DIR="$HOME/devtools-ccache-git" CCACHE_MAXSIZE=2G
           bash scripts/build-git.sh
           ccache -s || true
+      - name: Save static dependencies
+        if: always() && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/deps-git
+          key: deps-git-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('git/versions', 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}
       - uses: actions/cache/save@v4
         if: always() && !inputs.preflight
         with:
@@ -149,8 +156,9 @@ jobs:
           restore-keys: |
             python3-ios-${{ runner.arch }}-${{ hashFiles('python3/versions') }}-
             python3-ios-${{ runner.arch }}-
-      - name: Cache static dependencies
-        uses: actions/cache@v4
+      - name: Restore static dependencies
+        id: deps
+        uses: actions/cache/restore@v4
         with:
           path: build/deps-python3
           key: deps-python3-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('python3/versions', 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}
@@ -161,6 +169,12 @@ jobs:
           export CCACHE_DIR="$HOME/devtools-ccache-python3" CCACHE_MAXSIZE=2G
           bash scripts/build-python3.sh
           ccache -s || true
+      - name: Save static dependencies
+        if: always() && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/deps-python3
+          key: deps-python3-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('python3/versions', 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}
       - uses: actions/cache/save@v4
         if: always() && !inputs.preflight
         with:

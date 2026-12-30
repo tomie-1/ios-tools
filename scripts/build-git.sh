@@ -64,5 +64,5 @@ if [ "${PREFLIGHT:-false}" = true ]; then
   exit 0
 fi
 
-make -j"$NCPU" all
+make -k -j"$NCPU" all
 make DESTDIR="$out" install
