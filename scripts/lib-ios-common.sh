@@ -7,7 +7,11 @@ ios_init() {
   SDK=$(xcrun --sdk iphoneos --show-sdk-path)
   SHIM_INC="$ROOT/common/sdk-shim"
   TARGET_FLAGS="-arch arm64 -isysroot $SDK -miphoneos-version-min=15.0 -isystem $SHIM_INC"
-  BUILD_TRIPLET="aarch64-apple-darwin$(uname -r)"
+  case "$(uname -m)" in
+    arm64) BUILD_TRIPLET="aarch64-apple-darwin$(uname -r)" ;;
+    x86_64) BUILD_TRIPLET="x86_64-apple-darwin$(uname -r)" ;;
+    *) echo "Unsupported build machine" >&2; return 1 ;;
+  esac
   IOS_HOST_TRIPLET="aarch64-apple-darwin21.5.0"
   NCPU=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
   SYMREDIRECT="$ROOT/build/symredirect"

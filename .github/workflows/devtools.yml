@@ -14,6 +14,13 @@ on:
           - sqlite3
           - git
           - python3
+      runner:
+        description: macOS host for the iOS arm64 cross compiler
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-26-intel
       preflight:
         description: Stop after configure / SDK probe
         type: boolean
@@ -26,7 +33,7 @@ concurrency:
 jobs:
   sqlite3:
     if: ${{ (github.event_name == 'push' && (!contains(github.event.head_commit.message, '[build:') || contains(github.event.head_commit.message, '[build:sqlite3]'))) || inputs.target == 'all' || inputs.target == 'sqlite3' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || (contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel') || 'macos-26' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +44,7 @@ jobs:
           python-version: '3.12'
       - name: Install build tools
         run: |
-          test "$(uname -m)" = arm64
+          xcrun --sdk iphoneos --show-sdk-version
           brew install ccache dpkg ldid
           xcodebuild -version
       - uses: actions/cache/restore@v4
@@ -71,7 +78,7 @@ jobs:
 
   git:
     if: ${{ (github.event_name == 'push' && (!contains(github.event.head_commit.message, '[build:') || contains(github.event.head_commit.message, '[build:git]'))) || inputs.target == 'all' || inputs.target == 'git' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || (contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel') || 'macos-26' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -82,7 +89,7 @@ jobs:
           python-version: '3.12'
       - name: Install build tools
         run: |
-          test "$(uname -m)" = arm64
+          xcrun --sdk iphoneos --show-sdk-version
           brew install ccache dpkg ldid pkg-config
           xcodebuild -version
       - uses: actions/cache/restore@v4
@@ -121,7 +128,7 @@ jobs:
 
   python3:
     if: ${{ (github.event_name == 'push' && (!contains(github.event.head_commit.message, '[build:') || contains(github.event.head_commit.message, '[build:python3]'))) || inputs.target == 'all' || inputs.target == 'python3' }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || (contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel') || 'macos-26' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -132,7 +139,7 @@ jobs:
           python-version: '3.13'
       - name: Install build tools
         run: |
-          test "$(uname -m)" = arm64
+          xcrun --sdk iphoneos --show-sdk-version
           brew install ccache dpkg ldid pkg-config
           xcodebuild -version
       - uses: actions/cache/restore@v4
