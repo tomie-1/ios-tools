@@ -134,6 +134,7 @@ Description: Python ${PYTHON_VERSION} interpreter for RootHide with pip3 and ven
 CONTROL
 
 deb="$ROOT/dist/python3/python3_${version}_iphoneos-arm64e.deb"
+stage_for_dpkg "$stage" "$ROOT/dist/python3"
 COPYFILE_DISABLE=1 dpkg-deb --root-owner-group -Zxz -b "$stage" "$deb"
 dpkg-deb -I "$deb"
 dpkg-deb -c "$deb" > "$ROOT/dist/python3/files.txt"

@@ -38,6 +38,7 @@ Description: Command-line interface for SQLite 3 (RootHide).
 CONTROL
 
 deb="$ROOT/dist/sqlite3/sqlite3_${version}_iphoneos-arm64e.deb"
+stage_for_dpkg "$stage" "$ROOT/dist/sqlite3"
 COPYFILE_DISABLE=1 dpkg-deb --root-owner-group -Zxz -b "$stage" "$deb"
 dpkg-deb -I "$deb"
 dpkg-deb -c "$deb" > "$ROOT/dist/sqlite3/files.txt"

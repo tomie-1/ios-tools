@@ -300,3 +300,13 @@ build_bzip2() {
   )
   touch "$marker"
 }
+
+# Keep symlinks and permissions intact when handing a signed tree to Linux.
+stage_for_dpkg() {
+  local stage=$1 dest=$2
+  chmod 0755 "$stage" "$stage/DEBIAN"
+  if [ "${STAGE_ONLY:-0}" = 1 ]; then
+    COPYFILE_DISABLE=1 tar -C "$stage" -czf "$dest/payload.tar.gz" .
+    exit 0
+  fi
+}

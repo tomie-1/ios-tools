@@ -31,112 +31,39 @@ concurrency:
   group: devtools-ios-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 jobs:
-  sqlite3:
-    if: ${{ (github.event_name == 'push' && (!contains(github.event.head_commit.message, '[build:') || contains(github.event.head_commit.message, '[build:sqlite3]'))) || inputs.target == 'all' || inputs.target == 'sqlite3' }}
-    runs-on: ${{ inputs.runner || (contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel') || 'macos-26' }}
-    timeout-minutes: 60
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.select.outputs.packages }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install build tools
-        run: |
-          xcrun --sdk iphoneos --show-sdk-version
-          brew install ccache dpkg ldid
-          xcodebuild -version
-      - uses: actions/cache/restore@v4
-        with:
-          path: ~/devtools-ccache-sqlite3
-          key: sqlite3-ios-${{ runner.arch }}-${{ hashFiles('sqlite3/versions') }}-${{ github.run_id }}
-          restore-keys: |
-            sqlite3-ios-${{ runner.arch }}-${{ hashFiles('sqlite3/versions') }}-
-            sqlite3-ios-${{ runner.arch }}-
-      - name: Cross-compile SQLite3
+      - id: select
         env:
-          PREFLIGHT: ${{ inputs.preflight }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          REQUEST: ${{ inputs.target }}
         run: |
-          export CCACHE_DIR="$HOME/devtools-ccache-sqlite3" CCACHE_MAXSIZE=1G
-          bash scripts/build-sqlite3.sh
-          ccache -s || true
-      - uses: actions/cache/save@v4
-        if: always() && !inputs.preflight
-        with:
-          path: ~/devtools-ccache-sqlite3
-          key: sqlite3-ios-${{ runner.arch }}-${{ hashFiles('sqlite3/versions') }}-${{ github.run_id }}
-      - name: Check and package SQLite3
-        if: ${{ !inputs.preflight }}
-        run: bash scripts/package-sqlite3.sh
-      - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.preflight }}
-        with:
-          name: sqlite3-iphoneos-arm64e
-          path: dist/sqlite3/
-          if-no-files-found: error
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          names = ['sqlite3', 'git', 'python3']
+          selected = [x for x in names if f'[build:{x}]' in os.environ['MESSAGE']]
+          target = os.environ['REQUEST']
+          if target:
+              selected = [target] if target in names else names
+          print('packages=' + json.dumps(selected or names))
+          PY
 
-  git:
-    if: ${{ (github.event_name == 'push' && (!contains(github.event.head_commit.message, '[build:') || contains(github.event.head_commit.message, '[build:git]'))) || inputs.target == 'all' || inputs.target == 'git' }}
+  compile:
+    needs: targets
+    name: ${{ matrix.package }}
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.targets.outputs.packages) }}
     runs-on: ${{ inputs.runner || (contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel') || 'macos-26' }}
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install build tools
-        run: |
-          xcrun --sdk iphoneos --show-sdk-version
-          brew install ccache dpkg ldid pkg-config
-          xcodebuild -version
-      - uses: actions/cache/restore@v4
-        with:
-          path: ~/devtools-ccache-git
-          key: git-ios-${{ runner.arch }}-${{ hashFiles('git/versions') }}-${{ github.run_id }}
-          restore-keys: |
-            git-ios-${{ runner.arch }}-${{ hashFiles('git/versions') }}-
-            git-ios-${{ runner.arch }}-
-      - name: Restore static dependencies
-        id: deps
-        uses: actions/cache/restore@v4
-        with:
-          path: build/deps-git
-          key: deps-git-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('git/versions', 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}
-      - name: Cross-compile Git
-        env:
-          PREFLIGHT: ${{ inputs.preflight }}
-        run: |
-          export CCACHE_DIR="$HOME/devtools-ccache-git" CCACHE_MAXSIZE=2G
-          bash scripts/build-git.sh
-          ccache -s || true
-      - name: Save static dependencies
-        if: always() && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: build/deps-git
-          key: deps-git-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('git/versions', 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}
-      - uses: actions/cache/save@v4
-        if: always() && !inputs.preflight
-        with:
-          path: ~/devtools-ccache-git
-          key: git-ios-${{ runner.arch }}-${{ hashFiles('git/versions') }}-${{ github.run_id }}
-      - name: Check and package Git
-        if: ${{ !inputs.preflight }}
-        run: bash scripts/package-git.sh
-      - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.preflight }}
-        with:
-          name: git-iphoneos-arm64e
-          path: dist/git/
-          if-no-files-found: error
-
-  python3:
-    if: ${{ (github.event_name == 'push' && (!contains(github.event.head_commit.message, '[build:') || contains(github.event.head_commit.message, '[build:python3]'))) || inputs.target == 'all' || inputs.target == 'python3' }}
-    runs-on: ${{ inputs.runner || (contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel') || 'macos-26' }}
-    timeout-minutes: 120
+    timeout-minutes: 100
+    env:
+      TOOL: ${{ matrix.package }}
+      CCACHE_DIR: ${{ github.workspace }}/build/ccache
+      CCACHE_MAXSIZE: 2G
     steps:
       - uses: actions/checkout@v4
         with:
@@ -144,48 +71,68 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Install build tools
+      - name: Prepare host
         run: |
           xcrun --sdk iphoneos --show-sdk-version
-          brew install ccache dpkg ldid pkg-config
-          xcodebuild -version
-      - uses: actions/cache/restore@v4
-        with:
-          path: ~/devtools-ccache-python3
-          key: python3-ios-${{ runner.arch }}-${{ hashFiles('python3/versions') }}-${{ github.run_id }}
-          restore-keys: |
-            python3-ios-${{ runner.arch }}-${{ hashFiles('python3/versions') }}-
-            python3-ios-${{ runner.arch }}-
-      - name: Restore static dependencies
-        id: deps
+          echo "sdk=$(xcodebuild -version | tail -1 | awk '{print $NF}')" >> "$GITHUB_ENV"
+          if [[ $(uname -m) == x86_64 ]]; then
+            bash scripts/ci-tools.sh
+          else
+            brew install ccache ldid pkg-config
+          fi
+      - id: cache
         uses: actions/cache/restore@v4
         with:
-          path: build/deps-python3
-          key: deps-python3-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('python3/versions', 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}
-      - name: Cross-compile Python3
+          path: |
+            build/ccache
+            build/deps-${{ matrix.package }}
+          key: ${{ matrix.package }}-${{ runner.arch }}-${{ env.sdk }}-${{ hashFiles(format('{0}/versions', matrix.package), 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ matrix.package }}-${{ runner.arch }}-${{ env.sdk }}-${{ hashFiles(format('{0}/versions', matrix.package), 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}-
+      - name: Cross-compile
         env:
           PREFLIGHT: ${{ inputs.preflight }}
-        run: |
-          export CCACHE_DIR="$HOME/devtools-ccache-python3" CCACHE_MAXSIZE=2G
-          bash scripts/build-python3.sh
-          ccache -s || true
-      - name: Save static dependencies
-        if: always() && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: build/deps-python3
-          key: deps-python3-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('python3/versions', 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}
+        run: bash "scripts/build-$TOOL.sh"
       - uses: actions/cache/save@v4
-        if: always() && !inputs.preflight
+        if: always() && !inputs.preflight && steps.cache.outcome == 'success'
         with:
-          path: ~/devtools-ccache-python3
-          key: python3-ios-${{ runner.arch }}-${{ hashFiles('python3/versions') }}-${{ github.run_id }}
-      - name: Check and package Python3
+          path: |
+            build/ccache
+            build/deps-${{ matrix.package }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Sign and verify Mach-O
         if: ${{ !inputs.preflight }}
-        run: bash scripts/package-python3.sh
+        run: STAGE_ONLY=1 bash "scripts/package-$TOOL.sh"
       - uses: actions/upload-artifact@v4
         if: ${{ !inputs.preflight }}
         with:
-          name: python3-iphoneos-arm64e
-          path: dist/python3/
+          name: staged-${{ matrix.package }}
+          path: dist/${{ matrix.package }}/
+          retention-days: 1
+          if-no-files-found: error
+
+  package:
+    needs: [targets, compile]
+    if: ${{ !cancelled() && !inputs.preflight && needs.targets.result == 'success' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.targets.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: staged-${{ matrix.package }}
+          path: dist
+      - run: bash scripts/ci-deb.sh dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.package }}-iphoneos-arm64e
+          path: |
+            dist/*.deb
+            dist/*.txt
+            dist/SHA256SUMS
           if-no-files-found: error
