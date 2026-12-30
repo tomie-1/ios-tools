@@ -87,8 +87,13 @@ for p in list(libpy.glob("_sysconfigdata__*.py")) + list(libpy.glob("config-*/Ma
     p.write_text(text, encoding="utf-8", newline="\n")
 PY
 
+# sem_open's fourth argument is the initial count. The generic RootHide
+# path wrapper loses that argument and expands names past Darwin's limit.
+python3 "$ROOT/python3/sem-redirect.py" "$ROOT/build/roothide/symredirect.cpp" > "$ROOT/build/python-redirect.cpp"
+clang++ -std=c++11 -I"$ROOT/build/roothide" "$ROOT/build/python-redirect.cpp" -o "$ROOT/build/python-redirect"
+
 python3 "$ROOT/common/finalize.py" \
-  --symredirect "$SYMREDIRECT" \
+  --symredirect "$ROOT/build/python-redirect" \
   --entitlements "$ENTITLEMENTS" \
   --report-dir "$ROOT/dist/python3" \
   --bin "$pybin" \

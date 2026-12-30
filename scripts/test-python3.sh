@@ -85,4 +85,23 @@ trap 'rm -rf "$vdir"' EXIT
 "$vdir/env/bin/python" -c "import sys; print('venv:', sys.prefix)"
 "$vdir/env/bin/pip" --version
 
+
+echo "[4] Process pool and wheel tags"
+cat > "$vdir/check_pool.py" <<'PY'
+from concurrent.futures import ProcessPoolExecutor
+from pip._vendor.packaging.tags import sys_tags
+import platform, sysconfig
+assert platform.system() == "iOS"
+assert sysconfig.get_platform().startswith("ios-")
+tags = list(sys_tags())
+assert any(t.platform.endswith("_arm64_iphoneos") for t in tags)
+assert not any(t.platform.startswith("macosx") for t in tags)
+assert any(t.platform == "any" for t in tags)
+print(tags[0])
+if __name__ == '__main__':
+    with ProcessPoolExecutor(2) as pool:
+        assert list(pool.map(abs, [-2, 1, -4], timeout=20)) == [2, 1, 4]
+PY
+"$vdir/env/bin/python" "$vdir/check_pool.py"
+
 echo "PASS: python3 verified ($ver)"

@@ -49,3 +49,42 @@ change(
     "if sys.platform == 'darwin':\n    from _scproxy import",
     "if sys.platform == 'darwin' and '_scproxy' in sys.builtin_module_names:\n    from _scproxy import",
 )
+
+# Darwin can return ENOENT for this optional sysconf limit. Let the actual
+# Semaphore allocation decide availability; do not swallow unrelated failures.
+change(
+    "Lib/concurrent/futures/process.py",
+    'nsems_max = os.sysconf("SC_SEM_NSEMS_MAX")\n    except (AttributeError, ValueError):',
+    'nsems_max = os.sysconf("SC_SEM_NSEMS_MAX")\n    except (AttributeError, ValueError, FileNotFoundError):',
+)
+
+# Keep the POSIX sys.platform used by subprocess/multiprocessing. Report the
+# device and deployment target separately, as required by iOS wheel tags.
+change(
+    "Lib/platform.py",
+    '    if sys.platform == "ios":\n        import _ios_support',
+    '''    if getattr(sys.implementation, "_multiarch", "") == "arm64-iphoneos":
+        import plistlib
+        try:
+            with open("/rootfs/System/Library/CoreServices/SystemVersion.plist", "rb") as fp:
+                version = plistlib.load(fp)["ProductVersion"]
+        except (OSError, KeyError, ValueError):
+            version = "15.0"
+        return IOSVersionInfo("iOS", version, os.uname().machine, False)
+    if sys.platform == "ios":
+        import _ios_support''',
+)
+change(
+    "Lib/platform.py",
+    "    if sys.platform == 'ios':\n        system, release, _, _ = ios_ver()",
+    """    if sys.platform == 'ios' or getattr(sys.implementation, '_multiarch', '') == 'arm64-iphoneos':
+        system, release, _, _ = ios_ver()""",
+)
+change(
+    "Lib/sysconfig/__init__.py",
+    '    elif osname[:6] == "darwin":\n        if sys.platform == "ios":',
+    '''    elif osname[:6] == "darwin":
+        if getattr(sys.implementation, "_multiarch", "") == "arm64-iphoneos":
+            return "ios-15.0-arm64-iphoneos"
+        if sys.platform == "ios":''',
+)
