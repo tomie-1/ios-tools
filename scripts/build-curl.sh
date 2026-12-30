@@ -68,11 +68,13 @@ if [[ ! -f "$prefix/licenses/zstd" ]]; then
   cmake_ios "$src/zstd/build/cmake" -DZSTD_BUILD_PROGRAMS=OFF -DZSTD_BUILD_SHARED=OFF -DZSTD_BUILD_STATIC=ON -DZSTD_BUILD_TESTS=OFF
   cp "$src/zstd/LICENSE" "$prefix/licenses/zstd"
 fi
-if [[ ! -f "$prefix/licenses/libidn2" ]]; then
+if [[ ! -f "$prefix/licenses/libidn2" ]] || nm -u "$prefix/lib/libidn2.a" 2>/dev/null | grep -qw '_strchrnul'; then
+  rm -rf "$src/idn2" "$prefix/lib/libidn2.a" "$prefix/licenses/libidn2"
   fetch "libidn2-$IDN2_VERSION.tar.gz" "https://ftp.gnu.org/gnu/libidn/libidn2-$IDN2_VERSION.tar.gz" idn2
   (
     cd "$src/idn2"
-    autoconf_ios --disable-nls --with-included-libunistring
+    # iOS 15.5 lacks strchrnul (added in iOS 18.4); force gnulib fallback instead of weak-linking it from Xcode 26 SDK.
+    ac_cv_func_strchrnul=no autoconf_ios --disable-nls --with-included-libunistring
     for sub in gl unistring lib; do make -C "$sub" -j"$NCPU"; done
     make -C lib install
   )

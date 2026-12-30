@@ -20,6 +20,11 @@ if grep -Eq '/lib(curl|crypto|ssl|ssh2|nghttp2|brotli|zstd|idn2)[^/ ]*\.dylib' "
   echo 'Expected static third-party libraries' >&2
   exit 1
 fi
+if nm -m "$stage/usr/bin/curl" | grep -q 'weak external'; then
+  echo 'Unexpected weak external symbol (may be absent on iOS 15):' >&2
+  nm -m "$stage/usr/bin/curl" | grep 'weak external' >&2
+  exit 1
+fi
 cat > "$stage/DEBIAN/control" <<CONTROL
 Package: curl
 Name: curl
