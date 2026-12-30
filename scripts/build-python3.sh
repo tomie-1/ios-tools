@@ -76,6 +76,8 @@ OPENSSL_LIBS="$DEPS/lib/libssl.a $DEPS/lib/libcrypto.a" \
   ac_cv_func_utimensat=yes \
   ac_cv_func_futimens=yes \
   ac_cv_func_getentropy=no \
+  py_cv_module__curses=n/a \
+  py_cv_module__curses_panel=n/a \
   py_cv_module__scproxy=n/a
 
 if [ "${PREFLIGHT:-false}" = true ]; then
