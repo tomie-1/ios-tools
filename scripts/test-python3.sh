@@ -15,6 +15,7 @@ pip_ver=$("$PY" -m pip --version)
 echo "$pip_ver"
 test -x "$PIP"
 
+test "$("$PY" -c 'print(42)')" = 42
 echo "[2] Stdlib C extensions, OpenSSL, SQLite 3.55, ctypes, compression, XML"
 "$PY" - <<'PY'
 import asyncio, bz2, ctypes, hashlib, json, lzma, multiprocessing, os, plistlib
@@ -76,6 +77,7 @@ with urllib.request.urlopen("https://api.github.com/zen", context=ctx, timeout=1
 print("CORE_OK")
 PY
 
+unset PYTHONHOME
 echo "[3] venv creation & execution"
 vdir=$(mktemp -d /tmp/py-venv.XXXXXX)
 trap 'rm -rf "$vdir"' EXIT

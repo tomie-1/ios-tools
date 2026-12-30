@@ -41,3 +41,11 @@ for setting in ("ac_sys_system=iOS", "_host_os=`echo $host | cut -d '-' -f3`"):
 # This is a shell interpreter. Preserve stdout and stderr, including pipes.
 change("Python/pylifecycle.c", "#    define USE_APPLE_SYSTEM_LOG 1",
        "#    define USE_APPLE_SYSTEM_LOG 0")
+
+# The CLI uses the Darwin ABI, but iOS has no macOS SystemConfiguration
+# extension. Let urllib select its normal environment proxy implementation.
+change(
+    "Lib/urllib/request.py",
+    "if sys.platform == 'darwin':\n    from _scproxy import",
+    "if sys.platform == 'darwin' and '_scproxy' in sys.builtin_module_names:\n    from _scproxy import",
+)
