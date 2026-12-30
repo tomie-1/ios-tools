@@ -37,3 +37,7 @@ for setting in ("ac_sys_system=iOS", "_host_os=`echo $host | cut -d '-' -f3`"):
     change("configure", anchor, "\taarch64-apple-darwin*)\n\t\t" + value + "\n\t\t;;\n" + anchor)
 
 # _scproxy is disabled through py_cv_module__scproxy=n/a at configure time.
+
+# This is a shell interpreter. Preserve stdout and stderr, including pipes.
+change("Python/pylifecycle.c", "#    define USE_APPLE_SYSTEM_LOG 1",
+       "#    define USE_APPLE_SYSTEM_LOG 0")

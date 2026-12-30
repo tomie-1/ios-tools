@@ -12,11 +12,12 @@ pybin="$stage/usr/bin/python${PYTHON_MINOR}"
 libpy="$stage/usr/lib/python${PYTHON_MINOR}"
 dynload="$libpy/lib-dynload"
 test -x "$pybin"
-test -d "$dynload"
+mkdir -p "$dynload"
 
 # Assert critical C extensions built cleanly (fail fast instead of shipping broken stdlib).
+nm -gU "$pybin" > "$ROOT/build/python-symbols.txt"
 for mod in _ssl _hashlib _sqlite3 _ctypes _lzma _bz2 pyexpat zlib _json _asyncio _multiprocessing _posixsubprocess; do
-  if ! compgen -G "$dynload/${mod}.*.so" >/dev/null && ! grep -q "PyInit_${mod}" <(nm -gU "$pybin" 2>/dev/null || true); then
+  if ! grep -q "PyInit_${mod}$" "$ROOT/build/python-symbols.txt"; then
     echo "ERROR: Required Python extension module missing: $mod" >&2
     ls -la "$dynload" >&2
     exit 1
@@ -95,28 +96,6 @@ python3 "$ROOT/common/finalize.py" \
 
 mkdir -p "$stage/DEBIAN" "$stage/usr/share/doc/python3"
 cp "$ROOT/build/python-src/LICENSE" "$stage/usr/share/doc/python3/copyright"
-
-cat > "$stage/DEBIAN/postinst" <<POSTINST
-#!/bin/sh
-set -e
-if [ ! -e /usr/lib/python${PYTHON_MINOR}/lib-dynload/.jbroot ] && [ ! -L /usr/lib/python${PYTHON_MINOR}/lib-dynload/.jbroot ]; then
-  ln -s ../../../../.jbroot /usr/lib/python${PYTHON_MINOR}/lib-dynload/.jbroot
-fi
-exit 0
-POSTINST
-chmod 0755 "$stage/DEBIAN/postinst"
-
-cat > "$stage/DEBIAN/prerm" <<PRERM
-#!/bin/sh
-set -e
-if [ "\$1" = "remove" ] || [ "\$1" = "purge" ]; then
-  if [ -L /usr/lib/python${PYTHON_MINOR}/lib-dynload/.jbroot ]; then
-    rm -f /usr/lib/python${PYTHON_MINOR}/lib-dynload/.jbroot
-  fi
-fi
-exit 0
-PRERM
-chmod 0755 "$stage/DEBIAN/prerm"
 
 version="${PYTHON_VERSION}-${REVISION}"
 cat > "$stage/DEBIAN/control" <<CONTROL

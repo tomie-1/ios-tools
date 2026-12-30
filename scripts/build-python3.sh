@@ -29,6 +29,7 @@ BUILD_PY=$(command -v "python$PYTHON_MINOR")
 (cd "$src" && python3 "$ROOT/python3/prepare.py")
 cd "$ios_dir"
 unset MACOSX_DEPLOYMENT_TARGET || true
+MODULE_BUILDTYPE=static \
 PKG_CONFIG_LIBDIR="$DEPS/lib/pkgconfig" \
 PKG_CONFIG_PATH="" \
 CC="ccache clang $TARGET_FLAGS" \
