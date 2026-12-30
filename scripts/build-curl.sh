@@ -82,6 +82,7 @@ if [[ ! -f "$prefix/licenses/libidn2" ]]; then
 fi
 
 cd "$src/curl"
+python3 "$ROOT/curl/prepare.py"
 LIBS="-lbrotlicommon -lssl -lcrypto -lz -liconv" autoconf_ios \
   --prefix=/usr --with-openssl="$prefix" --with-zlib \
   --with-brotli="$prefix" --with-zstd="$prefix" --with-nghttp2="$prefix" \
@@ -89,6 +90,12 @@ LIBS="-lbrotlicommon -lssl -lcrypto -lz -liconv" autoconf_ios \
   --with-ca-bundle=/etc/ssl/cert.pem --without-ca-path --enable-threaded-resolver \
   --enable-ipv6 --enable-proxy --disable-ldap --disable-ldaps --without-libpsl \
   --disable-docs
+for feature in USE_OPENSSL USE_NGHTTP2 USE_LIBSSH2 HAVE_LIBIDN2 HAVE_BROTLI HAVE_ZSTD USE_RESOLV_THREADED; do
+  grep -Eq "^#define $feature 1$" lib/curl_config.h || {
+    echo "Missing curl feature: $feature" >&2
+    exit 1
+  }
+done
 if [[ "${PREFLIGHT:-false}" != true ]]; then
   make -j"$NCPU"
   test -x src/curl
