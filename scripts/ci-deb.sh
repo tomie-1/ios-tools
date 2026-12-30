@@ -18,8 +18,8 @@ for root in "${roots[@]}"; do
   name=$(field Package)
   version=$(field Version)
   arch=$(field Architecture)
-  [[ "$name" =~ ^(python3|libpython3\.[0-9]+|python3\.[0-9]+|git|sqlite3)$ ]]
-  [[ "$arch" == iphoneos-arm64e && "$version" =~ ^[0-9.]+-[0-9]+$ ]]
+  [[ "$name" =~ ^(python3|libpython3\.[0-9]+|python3\.[0-9]+|git|sqlite3|curl)$ ]]
+  [[ "$arch" == iphoneos-arm64e && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$ ]]
   if [[ "$root" != "$stage" ]]; then
     [[ "$name" == "$(basename "$root")" ]]
   fi

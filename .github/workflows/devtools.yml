@@ -1,4 +1,4 @@
-name: DevTools (SQLite3, Git, Python3) for RootHide
+name: DevTools (curl, SQLite3, Git, Python3) for RootHide
 on:
   push:
     branches:
@@ -11,6 +11,7 @@ on:
         default: all
         options:
           - all
+          - curl
           - sqlite3
           - git
           - python3
@@ -43,7 +44,7 @@ jobs:
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
-          names = ['sqlite3', 'git', 'python3']
+          names = ['sqlite3', 'git', 'python3', 'curl']
           selected = [x for x in names if f'[build:{x}]' in os.environ['MESSAGE']]
           target = os.environ['REQUEST']
           if target:
@@ -86,9 +87,9 @@ jobs:
           path: |
             build/ccache
             build/deps-${{ matrix.package }}
-          key: ${{ matrix.package }}-${{ runner.arch }}-${{ env.sdk }}-${{ hashFiles(format('{0}/versions', matrix.package), 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ matrix.package }}-${{ runner.arch }}-${{ env.sdk }}-${{ hashFiles(format('{0}/versions', matrix.package), format('{0}/SHA256SUMS', matrix.package), 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ${{ matrix.package }}-${{ runner.arch }}-${{ env.sdk }}-${{ hashFiles(format('{0}/versions', matrix.package), 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}-
+            ${{ matrix.package }}-${{ runner.arch }}-${{ env.sdk }}-${{ hashFiles(format('{0}/versions', matrix.package), format('{0}/SHA256SUMS', matrix.package), 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}-
       - name: Cross-compile
         env:
           PREFLIGHT: ${{ inputs.preflight }}
