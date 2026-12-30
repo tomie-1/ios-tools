@@ -24,7 +24,6 @@ rm -rf "$src" "$ios_dir" "$out"
 mkdir -p "$src" "$host_dir" "$ios_dir" "$out"
 tar -xJf "$py_tar" -C "$src" --strip-components=1
 
-(cd "$src" && python3 "$ROOT/python3/prepare.py")
 
 # 1. Build native macOS host python of the exact same 3.13.9 version for --with-build-python.
 if [ ! -x "$host_dir/python.exe" ] && [ ! -x "$host_dir/python" ]; then
@@ -43,14 +42,15 @@ else
 fi
 
 # 2. Cross-compile iOS 15 arm64 CLI Python.
+(cd "$src" && python3 "$ROOT/python3/prepare.py")
 cd "$ios_dir"
 unset MACOSX_DEPLOYMENT_TARGET || true
 PKG_CONFIG_LIBDIR="$DEPS/lib/pkgconfig" \
 PKG_CONFIG_PATH="" \
 CC="ccache clang $TARGET_FLAGS" \
 CXX="ccache clang++ $TARGET_FLAGS" \
-AR="xcrun ar" \
-RANLIB="xcrun ranlib" \
+AR="$(xcrun --find ar)" \
+RANLIB="$(xcrun --find ranlib)" \
 CFLAGS="-O2 -g0 -I$DEPS/include" \
 CPPFLAGS="-I$DEPS/include" \
 LDFLAGS="$TARGET_FLAGS -L$DEPS/lib -Wl,-headerpad,0x1000" \
@@ -79,7 +79,6 @@ OPENSSL_LIBS="$DEPS/lib/libssl.a $DEPS/lib/libcrypto.a" \
   --without-ensurepip \
   --with-openssl="$DEPS" \
   --with-openssl-rpath=no \
-  --with-system-ffi \
   --enable-loadable-sqlite-extensions \
   --with-readline=no \
   ac_cv_file__dev_ptmx=yes \

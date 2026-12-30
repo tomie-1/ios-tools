@@ -31,3 +31,10 @@ change(
 \tBASIC_LDFLAGS += -framework CoreServices""",
     """\t# iOS 15 SDK does not provide macOS FSEvents/CoreServices.""",
 )
+
+# The iOS SDK does not expose macOS libproc process ancestry helpers.
+change(
+    "config.mak.uname",
+    "\tHAVE_PLATFORM_PROCINFO = YesPlease\n\tCOMPAT_OBJS += compat/darwin/procinfo.o",
+    "\t# No Darwin process ancestry support on iOS",
+)

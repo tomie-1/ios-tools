@@ -35,7 +35,7 @@ tmp=$(mktemp -d /tmp/sqlite3-test.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 "$SQLITE" "$tmp/a.db" "PRAGMA journal_mode=WAL; CREATE TABLE t(k TEXT PRIMARY KEY, v INT); INSERT INTO t VALUES('x', 1),('y', 2);"
 "$SQLITE" "$tmp/b.db" "CREATE TABLE t(k TEXT PRIMARY KEY, v INT); INSERT INTO t VALUES('x', 1),('y', 3),('z', 4);"
-diff_out=$("$SQLDIFF" "$tmp/a.db" "$tmp/b.db")
+diff_out=$("$SQLDIFF" --primarykey "$tmp/a.db" "$tmp/b.db")
 echo "$diff_out"
 echo "$diff_out" | grep -q "UPDATE t SET v=3 WHERE k='y';"
 echo "$diff_out" | grep -q "INSERT INTO t(k,v) VALUES('z',4);"

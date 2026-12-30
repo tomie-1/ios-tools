@@ -29,12 +29,11 @@ change(
         EXPORT_MACOSX_DEPLOYMENT_TARGET='#'""",
 )
 
-# 2. Disable macOS-only _scproxy (SystemConfiguration dynamic store is absent
-# from iPhoneOS SDK).
-change(
-    "configure",
-    """  Darwin) :
-    py_cv_module__scproxy=yes""",
-    """  Darwin) :
-    py_cv_module__scproxy=n/a""",
-)
+# Keep the POSIX command-line build. CPython's apple-ios target is for
+# embedding, and the stock configure whitelist lacks Darwin cross hosts.
+for setting in ("ac_sys_system=iOS", "_host_os=`echo $host | cut -d '-' -f3`"):
+    anchor = "\t*-apple-ios*)\n\t\t" + setting
+    value = "ac_sys_system=Darwin" if setting.startswith("ac_") else "_host_ident=arm64"
+    change("configure", anchor, "\taarch64-apple-darwin*)\n\t\t" + value + "\n\t\t;;\n" + anchor)
+
+# _scproxy is disabled through py_cv_module__scproxy=n/a at configure time.
