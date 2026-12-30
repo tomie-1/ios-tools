@@ -17,31 +17,15 @@ py_tar="$ROOT/build/dl/Python-$PYTHON_VERSION.tar.xz"
 fetch_url "https://www.python.org/ftp/python/$PYTHON_VERSION/Python-$PYTHON_VERSION.tar.xz" "$py_tar"
 
 src="$ROOT/build/python-src"
-host_dir="$ROOT/build/python-host"
 ios_dir="$ROOT/build/python-ios"
 out="$ROOT/build/python3-out"
 rm -rf "$src" "$ios_dir" "$out"
-mkdir -p "$src" "$host_dir" "$ios_dir" "$out"
+mkdir -p "$src" "$ios_dir" "$out"
 tar -xJf "$py_tar" -C "$src" --strip-components=1
 
 
-# 1. Build native macOS host python of the exact same 3.13.9 version for --with-build-python.
-if [ ! -x "$host_dir/python.exe" ] && [ ! -x "$host_dir/python" ]; then
-  rm -rf "$host_dir" && mkdir -p "$host_dir"
-  (
-    cd "$host_dir"
-    CC="ccache clang" \
-    "$src/configure" --disable-test-modules --without-ensurepip
-    make -j"$NCPU"
-  )
-fi
-if [ -x "$host_dir/python.exe" ]; then
-  BUILD_PY="$host_dir/python.exe"
-else
-  BUILD_PY="$host_dir/python"
-fi
-
-# 2. Cross-compile iOS 15 arm64 CLI Python.
+# CPython requires the build interpreter to match major.minor.
+BUILD_PY=$(command -v "python$PYTHON_MINOR")
 (cd "$src" && python3 "$ROOT/python3/prepare.py")
 cd "$ios_dir"
 unset MACOSX_DEPLOYMENT_TARGET || true

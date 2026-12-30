@@ -21,11 +21,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: devtools-ios-${{ github.ref }}
+  group: devtools-ios-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   sqlite3:
-    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'sqlite3' }}
+    if: ${{ (github.event_name == 'push' && (!contains(github.event.head_commit.message, '[build:') || contains(github.event.head_commit.message, '[build:sqlite3]'))) || inputs.target == 'all' || inputs.target == 'sqlite3' }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -70,7 +70,7 @@ jobs:
           if-no-files-found: error
 
   git:
-    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'git' }}
+    if: ${{ (github.event_name == 'push' && (!contains(github.event.head_commit.message, '[build:') || contains(github.event.head_commit.message, '[build:git]'))) || inputs.target == 'all' || inputs.target == 'git' }}
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -92,6 +92,11 @@ jobs:
           restore-keys: |
             git-ios-${{ runner.arch }}-${{ hashFiles('git/versions') }}-
             git-ios-${{ runner.arch }}-
+      - name: Cache static dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/deps-git
+          key: deps-git-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('git/versions', 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}
       - name: Cross-compile Git
         env:
           PREFLIGHT: ${{ inputs.preflight }}
@@ -115,7 +120,7 @@ jobs:
           if-no-files-found: error
 
   python3:
-    if: ${{ github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'python3' }}
+    if: ${{ (github.event_name == 'push' && (!contains(github.event.head_commit.message, '[build:') || contains(github.event.head_commit.message, '[build:python3]'))) || inputs.target == 'all' || inputs.target == 'python3' }}
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -124,7 +129,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.13'
       - name: Install build tools
         run: |
           test "$(uname -m)" = arm64
@@ -137,6 +142,11 @@ jobs:
           restore-keys: |
             python3-ios-${{ runner.arch }}-${{ hashFiles('python3/versions') }}-
             python3-ios-${{ runner.arch }}-
+      - name: Cache static dependencies
+        uses: actions/cache@v4
+        with:
+          path: build/deps-python3
+          key: deps-python3-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('python3/versions', 'scripts/lib-ios-common.sh', 'common/sdk-shim/**') }}
       - name: Cross-compile Python3
         env:
           PREFLIGHT: ${{ inputs.preflight }}
