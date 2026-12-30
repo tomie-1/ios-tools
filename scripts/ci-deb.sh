@@ -2,15 +2,36 @@
 set -euo pipefail
 cd "$1"
 stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
 tar --no-same-owner -xzf payload.tar.gz -C "$stage"
-chmod 0755 "$stage"
-field() { sed -n "s/^$1: //p" "$stage/DEBIAN/control"; }
-name=$(field Package)
-version=$(field Version)
-arch=$(field Architecture)
-[[ "$name" =~ ^(python3|git|sqlite3)$ && "$arch" == iphoneos-arm64e && "$version" =~ ^[0-9.]+-[0-9]+$ ]]
-deb="${name}_${version}_${arch}.deb"
-dpkg-deb --root-owner-group -Zxz -b "$stage" "$deb"
-dpkg-deb -I "$deb"
-dpkg-deb -c "$deb" > files.txt
-sha256sum "$deb" > SHA256SUMS
+field() { sed -n "s/^$1: //p" "$root/DEBIAN/control"; }
+if [[ -f "$stage/DEBIAN/control" ]]; then
+  roots=("$stage")
+else
+  roots=("$stage"/*)
+  [[ ${#roots[@]} == 3 ]]
+fi
+debs=()
+: > files.txt
+for root in "${roots[@]}"; do
+  chmod 0755 "$root" "$root/DEBIAN"
+  name=$(field Package)
+  version=$(field Version)
+  arch=$(field Architecture)
+  [[ "$name" =~ ^(python3|libpython3\.[0-9]+|python3\.[0-9]+|git|sqlite3)$ ]]
+  [[ "$arch" == iphoneos-arm64e && "$version" =~ ^[0-9.]+-[0-9]+$ ]]
+  if [[ "$root" != "$stage" ]]; then
+    [[ "$name" == "$(basename "$root")" ]]
+  fi
+  deb="${name}_${version}_${arch}.deb"
+  dpkg-deb --root-owner-group -Zxz -b "$root" "$deb"
+  dpkg-deb -I "$deb"
+  printf '=== %s ===\n' "$deb" >> files.txt
+  dpkg-deb -c "$deb" >> files.txt
+  debs+=("$deb")
+done
+if command -v sha256sum >/dev/null; then
+  sha256sum "${debs[@]}" > SHA256SUMS
+else
+  shasum -a 256 "${debs[@]}" > SHA256SUMS
+fi

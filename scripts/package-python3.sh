@@ -103,23 +103,10 @@ mkdir -p "$stage/DEBIAN" "$stage/usr/share/doc/python3"
 cp "$ROOT/build/python-src/LICENSE" "$stage/usr/share/doc/python3/copyright"
 
 version="${PYTHON_VERSION}-${REVISION}"
-cat > "$stage/DEBIAN/control" <<CONTROL
-Package: python3
-Name: Python 3 (RootHide)
-Version: $version
-Architecture: iphoneos-arm64e
-Section: Scripting
-Maintainer: tomie-1 <tomie-1@users.noreply.github.com>
-Depends: firmware (>= 15.0), roothide (>= 0.1.0), ca-certificates
-Provides: python${PYTHON_MINOR} (= ${PYTHON_VERSION}), pip3 (= ${PIP_VERSION})
-Description: Python ${PYTHON_VERSION} interpreter for RootHide with pip3 and venv.
- Native iOS arm64 standalone build with static OpenSSL 3.5, SQLite 3.55,
- libffi, xz/lzma, bzip2, expat, and RootHide path compatibility.
-CONTROL
-
-deb="$ROOT/dist/python3/python3_${version}_iphoneos-arm64e.deb"
-stage_for_dpkg "$stage" "$ROOT/dist/python3"
-COPYFILE_DISABLE=1 dpkg-deb --root-owner-group -Zxz -b "$stage" "$deb"
-dpkg-deb -I "$deb"
-dpkg-deb -c "$deb" > "$ROOT/dist/python3/files.txt"
-(cd "$ROOT/dist/python3" && shasum -a 256 "$(basename "$deb")" > SHA256SUMS)
+parts="$stage/parts"
+python3 "$ROOT/python3/split.py" "$stage" "$parts" "$version" "$PYTHON_MINOR" "$PIP_VERSION"
+dist="$ROOT/dist/python3"
+COPYFILE_DISABLE=1 tar -C "$parts" -czf "$dist/payload.tar.gz" .
+if [ "${STAGE_ONLY:-0}" != 1 ]; then
+  bash "$ROOT/scripts/ci-deb.sh" "$dist"
+fi
