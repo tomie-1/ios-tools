@@ -19,7 +19,7 @@ iPhone 13 Pro Max，A15，iOS 15.5，Dopamine RootHide 0.1.0。最低编译目�
 
 - 保留并发 TurboFan、GC 和 Worker。限制 Maglev 后台写入和代码空间清扫，以降低执行中修改代码页导致的崩溃风险。
 - libuv 使用 RootHide 路径转换后调用系统接口。npm 沿用 Node.js 源码附带版本。
-- 使用 Node.js 内置根证书。包内不含 Corepack。签名项见 [entitlements.plist](../packages/nodejs/entitlements.plist)。
+- 使用 Node.js 内置根证书。包内不含 Corepack。签名项见 [entitlements.plist](../common/entitlements.plist)。
 
 ## 上游与参考
 

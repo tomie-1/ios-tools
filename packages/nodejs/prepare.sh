@@ -5,7 +5,7 @@ pkg=$(cd "$(dirname "$0")" && pwd)
 source "$pkg/versions"
 cd "${1:?Usage: prepare.sh NODE_SOURCE}"
 test "$(git rev-parse HEAD)" = "$NODE_SHA"
-python3 - "$NPM_VERSION" "$NODE_VERSION" <<'PY'
+python3 - "$NPM_VERSION" "$VERSION" <<'PY'
 import json
 import re
 import sys

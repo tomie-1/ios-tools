@@ -1,6 +1,6 @@
 Package: nodejs
 Name: Node.js
-Version: @NODE_VERSION@
+Version: @VERSION@
 Architecture: iphoneos-arm64e
 Section: Development
 Maintainer: tomie-1 <tomie-1@users.noreply.github.com>

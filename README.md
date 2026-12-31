@@ -1,32 +1,23 @@
 # iOS Tools
 
-[![Node.js build](https://github.com/tomie-1/ios-tools/actions/workflows/node.yml/badge.svg?branch=main)](https://github.com/tomie-1/ios-tools/actions/workflows/node.yml)
+[![Checks](https://github.com/tomie-1/ios-tools/actions/workflows/checks.yml/badge.svg)](https://github.com/tomie-1/ios-tools/actions/workflows/checks.yml)
 
-适用于 iOS 15 及以上 RootHide 环境的命令行工具。
+为 iOS 15 及以上的 RootHide 环境构建命令行工具。Debian 包架构为 `iphoneos-arm64e`，可执行文件为 iOS arm64。
 
-| 软件 | 版本 | 包架构 | 包含命令 |
-| --- | --- | --- | --- |
-| [Node.js](https://nodejs.org/) | 24.24.0 | `iphoneos-arm64e` | `node` · `npm` · `npx` |
+| 工具 | 版本 | 包与命令 |
+| --- | --- | --- |
+| [Node.js](docs/porting.md) | 24.24.0 | `nodejs` 包含 node、npm 11.21.3、npx 和头文件 |
+| [Python](packages/python3/) | 3.13.9 | `libpython3.13`、`python3.13` 和可选的默认入口 `python3` |
+| [Git](packages/git/) | 2.56.1 | `git` 支持本地仓库和 HTTPS 传输 |
+| [SQLite](packages/sqlite3/) | 3.55.0 | `sqlite3` 包含 sqlite3 和 sqldiff |
+| [curl](packages/curl/) | 8.24.0 | `curl` 支持 HTTP/2、SFTP 和压缩传输 |
 
-Node.js 自带 npm 11.21.3 和开发头文件，支持 JIT、WebAssembly、Worker、中文国际化、SQLite 和 Inspector。
+## 获取与安装
 
-## 安装
+1. 在 [Build packages](https://github.com/tomie-1/ios-tools/actions/workflows/build.yml) 中打开对应的成功构建，下载工具名以 `-iphoneos-arm64e` 结尾的产物。若产物已过期，可按[构建指南](docs/build.md)重新生成。
+2. 解压后在产物目录执行 `sha256sum -c SHA256SUMS`，确认全部通过。
+3. 在设备上用 Sileo 打开 deb，核对依赖和待替换的包再安装。Python 请按[分包说明](packages/python3/)选择需要的包。
 
-1. 在设备终端执行 `dpkg --print-architecture`，确认输出为 `iphoneos-arm64e`。
-2. 登录 GitHub，在 [Actions](https://github.com/tomie-1/ios-tools/actions/workflows/node.yml) 打开主分支最近一次成功的完整构建。
-3. 从 **Artifacts** 下载 `nodejs_24.24.0_iphoneos-arm64e`，解压后用 Sileo 打开同名 deb，确认依赖并安装。
+Git 和 curl 各自静态链接 libcurl。需要共享库的其他软件仍需单独安装相应的库包。
 
-## 快速验证
-
-```sh
-node -v
-npm -v
-npx -v
-node -e "console.log('Hello, iOS!')"
-```
-
-含原生扩展的 npm 包可能需要为 iOS 单独编译。详情见[兼容性说明](docs/porting.md)。
-
-## 开发
-
-[构建与验证](docs/build.md) · [移植实现](packages/nodejs/patches/) · [贡献指南](CONTRIBUTING.md)
+[构建与真机验证](docs/build.md) · [Node.js 移植说明](docs/porting.md) · [参与贡献](CONTRIBUTING.md)

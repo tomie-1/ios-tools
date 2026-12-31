@@ -2,32 +2,37 @@
 
 ## GitHub Actions
 
-在 Actions 的 Node.js for RootHide 工作流中选择分支并手动运行。勾选 preflight 时只运行到 configure，完整构建会生成 deb、SHA256SUMS、文件列表和链接检查报告。在解压目录执行 `shasum -a 256 -c SHA256SUMS` 可校验 deb。
+在 [Build packages](https://github.com/tomie-1/ios-tools/actions/workflows/build.yml) 选择 **Run workflow**，选择分支和目标。单独更新工具时只选对应目标。`all` 会同时启动五个独立任务。勾选 `preflight` 可在配置阶段结束，不生成 deb。
+
+Node.js 使用 Apple Silicon，其他目标使用 Intel macOS。macOS 负责交叉编译、RootHide 路径适配、签名和 Mach-O 检查。Ubuntu 将签名后的文件打成 deb，核对版本和架构，并为 Python 检查文件归属、依赖和软链。每个工具完成编译后即可独立打包。
+
+下载 `<目标>-iphoneos-arm64e` 产物，包含 deb、SHA256SUMS、文件清单和二进制检查报告。`staged-*` 仅用于任务之间传递文件。
 
 ## 本地构建
 
-使用 Apple Silicon Mac、完整 Xcode、iPhoneOS SDK 和 Python 3.12。从新的仓库工作树执行以下命令。
+在干净的 macOS 工作区安装 Xcode 和 iPhoneOS SDK，准备 Bash、Python 3、CMake、pkg-config、ccache、ldid 和 dpkg。Node.js 需要 arm64 主机和 Python 3.12，其他目标在 CI 中使用 Python 3.13。
+
+在仓库根目录执行下列命令。可将 `tool` 换成 `packages/` 下的其他目录名。
 
 ```sh
-brew install ccache dpkg ldid
-scripts/build-node.sh
-scripts/package-node.sh
-(cd dist && shasum -a 256 -c SHA256SUMS)
+tool=sqlite3
+bash "packages/$tool/build.sh"
+bash "packages/$tool/package.sh"
+(cd "dist/$tool" && shasum -a 256 -c SHA256SUMS)
 ```
 
-源码和临时文件位于 `build/`，产物位于 `dist/`。若只修改 Debian 元数据，可在已有编译结果上重跑打包脚本。再次从源码构建时，使用新的工作树以免覆盖本地修改。
-
-构建脚本从 [版本清单](../packages/nodejs/versions) 读取提交和版本，在应用补丁前核对 Node 和 npm 版本。打包脚本检查可执行文件、头文件、架构、最低系统版本、链接库和签名。包架构为 `iphoneos-arm64e`，可执行文件为 iOS arm64。
+设置 `STAGE_ONLY=1` 运行第二步可跳过本机 dpkg。把 `dist/<目标>/` 复制到相同提交的 Linux 工作区，再执行 `bash scripts/package.sh "dist/$tool"`。每次切换配方或 SDK 请使用独立的干净工作区。
 
 ## 真机验证
 
-在设备仓库根目录运行以下测试。测试会在临时目录中安装本地 npm 示例包，使用独立的全局安装前缀。
+在已安装目标包的 RootHide 设备上，从仓库根目录运行对应测试。Git 和 Python 的 HTTPS 检查需要联网，curl 默认仅访问本地回环服务。
 
 ```sh
 sh tests/nodejs/run.sh
-npm ping
+sh tests/python3/test-python3.sh
+sh tests/git/test-git.sh
+sh tests/sqlite3/test-sqlite3.sh
+python3 tests/curl/test-curl.py
 ```
 
-测试未安装的候选时，将它的 `usr/bin` 放到 PATH 首位，设置 `NODE_TEST_BINDIR` 为同一目录，确保其中的 `.jbroot` 链接指向当前引导根。用 `node -p process.execPath` 核对实际路径。联网检查独立运行，方便在离线时验证其余功能。
-
-普通用户全局安装 npm 包需要可写的 prefix。含原生扩展的第三方模块可能需要单独交叉编译和签名。
+可用 `sh tests/nodejs/test-stability.sh` 重复验证 npm、npx 和并发 Worker。用 `python3 tests/curl/test-curl.py --online` 检查外部 HTTPS 和证书验证。

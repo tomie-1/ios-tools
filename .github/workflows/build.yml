@@ -1,0 +1,27 @@
+name: Build packages
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Package
+        type: choice
+        default: all
+        options: [all, nodejs, python3, git, sqlite3, curl]
+      preflight:
+        description: Check the SDK and configure without packaging
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: ${{ fromJSON(inputs.target == 'all' && '["nodejs","python3","git","sqlite3","curl"]' || format('["{0}"]', inputs.target)) }}
+    uses: ./.github/workflows/package.yml
+    with:
+      tool: ${{ matrix.tool }}
+      preflight: ${{ inputs.preflight }}

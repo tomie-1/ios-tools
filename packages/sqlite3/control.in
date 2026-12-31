@@ -1,0 +1,10 @@
+Package: sqlite3
+Name: SQLite
+Version: @VERSION@
+Architecture: iphoneos-arm64e
+Section: Data_Storage
+Maintainer: tomie-1 <tomie-1@users.noreply.github.com>
+Depends: firmware (>= 15.0), roothide (>= 0.1.0)
+Description: Command-line interface for SQLite.
+ Native iOS arm64 standalone build with FTS5, RTree, JSON, Math, Session,
+ Geopoly, DBSTAT, zlib archive support, linenoise editing, and sqldiff.

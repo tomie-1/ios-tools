@@ -3,9 +3,9 @@ set -eu
 . "$(dirname "$0")/../../packages/nodejs/versions"
 bindir=${NODE_TEST_BINDIR:-/usr/bin}
 for tool in node npm npx; do
-  test "$(command -v "$tool")" = "$bindir/$tool"
+  test "$(command -v "$tool")" -ef "$bindir/$tool"
 done
-test "$(node -v)" = "v$NODE_VERSION"
+test "$(node -v)" = "v$VERSION"
 test "$(npm -v)" = "$NPM_VERSION"
 test "$(npx -v)" = "$NPM_VERSION"
 node <<'JS'

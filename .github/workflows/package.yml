@@ -1,0 +1,95 @@
+name: Package
+on:
+  workflow_call:
+    inputs:
+      tool:
+        required: true
+        type: string
+      preflight:
+        required: true
+        type: boolean
+permissions:
+  contents: read
+env:
+  TOOL: ${{ inputs.tool }}
+jobs:
+  compile:
+    runs-on: ${{ inputs.tool == 'nodejs' && 'macos-26' || 'macos-26-intel' }}
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.tool == 'nodejs' && '3.12' || '3.13' }}
+      - name: Prepare Xcode and build tools
+        run: |
+          xcrun --sdk iphoneos --show-sdk-version
+          echo "sdk=$(xcodebuild -version | tail -1 | awk '{print $NF}')" >> "$GITHUB_ENV"
+          if [[ "$TOOL" == nodejs ]]; then
+            test "$(uname -m)" = arm64
+            brew install ccache ldid
+            echo "CCACHE_DIR=$HOME/node-ccache" >> "$GITHUB_ENV"
+          else
+            bash scripts/setup-macos.sh
+            echo "CCACHE_DIR=$PWD/build/ccache" >> "$GITHUB_ENV"
+          fi
+      - name: Cache Node.js objects
+        if: inputs.tool == 'nodejs'
+        uses: actions/cache@v4
+        with:
+          path: ~/node-ccache
+          key: node-ios-${{ runner.arch }}-${{ hashFiles('packages/nodejs/versions') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            node-ios-${{ runner.arch }}-${{ hashFiles('packages/nodejs/versions') }}-
+            node-ios-${{ runner.arch }}-
+      - name: Cache dependencies and compiler objects
+        if: inputs.tool != 'nodejs'
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/ccache
+            build/deps-${{ inputs.tool }}
+          key: ${{ inputs.tool }}-${{ runner.arch }}-${{ env.sdk }}-${{ hashFiles(format('packages/{0}/versions', inputs.tool), format('packages/{0}/SHA256SUMS', inputs.tool), format('packages/{0}/build.sh', inputs.tool), 'common/ios.sh', 'common/sdk-shim/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ${{ inputs.tool }}-${{ runner.arch }}-${{ env.sdk }}-${{ hashFiles(format('packages/{0}/versions', inputs.tool), format('packages/{0}/SHA256SUMS', inputs.tool), format('packages/{0}/build.sh', inputs.tool), 'common/ios.sh', 'common/sdk-shim/**') }}-
+      - name: Cross-compile
+        env:
+          PREFLIGHT: ${{ inputs.preflight }}
+          CCACHE_MAXSIZE: 3G
+        run: bash "packages/$TOOL/build.sh"
+      - name: Sign and verify Mach-O
+        if: ${{ !inputs.preflight }}
+        run: STAGE_ONLY=1 bash "packages/$TOOL/package.sh"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.preflight }}
+        with:
+          name: staged-${{ inputs.tool }}
+          path: dist/${{ inputs.tool }}/
+          retention-days: 1
+          if-no-files-found: error
+
+  package:
+    needs: compile
+    if: ${{ !inputs.preflight }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: staged-${{ inputs.tool }}
+          path: dist/${{ inputs.tool }}
+      - run: bash scripts/package.sh "dist/$TOOL"
+      - if: inputs.tool == 'python3'
+        run: python3 tests/python3/test-python-packages.py dist/python3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tool }}-iphoneos-arm64e
+          path: |
+            dist/${{ inputs.tool }}/*.deb
+            dist/${{ inputs.tool }}/*.txt
+            dist/${{ inputs.tool }}/SHA256SUMS
+          if-no-files-found: error
