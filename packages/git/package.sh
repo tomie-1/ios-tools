@@ -6,6 +6,7 @@ source "$ROOT/packages/git/versions"
 
 mkdir -p "$ROOT/dist/git" "$ROOT/build"
 stage=$(mktemp -d "$ROOT/build/pkg-git.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
 cp -a "$ROOT/build/git-out/usr" "$stage/usr"
 test -x "$stage/usr/bin/git"
 test -x "$stage/usr/libexec/git-core/git-remote-http"
@@ -31,5 +32,20 @@ exit 0
 POSTINST
 chmod 0755 "$stage/DEBIAN/postinst"
 
-sed "s/@VERSION@/$VERSION/g" "$ROOT/packages/git/control.in" > "$stage/DEBIAN/control"
+cat > "$stage/DEBIAN/postrm" <<'POSTRM'
+#!/bin/sh
+set -e
+case "$1" in
+  remove|purge)
+    if [ -L /usr/libexec/git-core/.jbroot ]; then
+      rm -f /usr/libexec/git-core/.jbroot
+    fi
+    ;;
+esac
+exit 0
+POSTRM
+chmod 0755 "$stage/DEBIAN/postrm"
+
+PACKAGE_VERSION="${VERSION}${REVISION:+-$REVISION}"
+sed "s/@VERSION@/$PACKAGE_VERSION/g" "$ROOT/packages/git/control.in" > "$stage/DEBIAN/control"
 stage_for_dpkg "$stage" "$ROOT/dist/git"

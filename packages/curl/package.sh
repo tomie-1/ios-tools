@@ -4,6 +4,7 @@ source "$(dirname "$0")/../../common/ios.sh"
 ios_init
 source "$ROOT/packages/curl/versions"
 stage=$(mktemp -d "$ROOT/build/pkg-curl.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
 dist="$ROOT/dist/curl"
 src="$ROOT/build/curl-src/curl"
 doc="$stage/usr/share/doc/curl"
@@ -20,10 +21,6 @@ if grep -Eq '/lib(curl|crypto|ssl|ssh2|nghttp2|brotli|zstd|idn2)[^/ ]*\.dylib' "
   echo 'Expected static third-party libraries' >&2
   exit 1
 fi
-if nm -m "$stage/usr/bin/curl" | grep -q 'weak external'; then
-  echo 'Unexpected weak external symbol (may be absent on iOS 15):' >&2
-  nm -m "$stage/usr/bin/curl" | grep 'weak external' >&2
-  exit 1
-fi
-sed "s/@VERSION@/$VERSION/g" "$ROOT/packages/curl/control.in" > "$stage/DEBIAN/control"
+PACKAGE_VERSION="${VERSION}${REVISION:+-$REVISION}"
+sed "s/@VERSION@/$PACKAGE_VERSION/g" "$ROOT/packages/curl/control.in" > "$stage/DEBIAN/control"
 stage_for_dpkg "$stage" "$ROOT/dist/curl"

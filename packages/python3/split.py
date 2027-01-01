@@ -8,7 +8,7 @@ ARCH = "iphoneos-arm64e"
 
 
 def split(stage, out, version, minor, pip):
-    if not re.fullmatch(re.escape(minor) + r"\.\d+", version):
+    if not re.fullmatch(re.escape(minor) + r"(?:\.\d+)+(?:-\d+)?", version):
         raise ValueError("Package version and Python minor do not match")
     interpreter = f"python{minor}"
     library = f"lib{interpreter}"
@@ -64,13 +64,15 @@ def split(stage, out, version, minor, pip):
                           Provides=f"pip3 (= {pip})",
                           Description="Default Python 3 interpreter and pip command links")
         else:
-            fields.update(Breaks=old, Replaces=old)
+            if minor == "3.13":
+                fields.update(Breaks=old, Replaces=old)
             if name == interpreter:
                 fields.update(Name=f"Python {minor}",
                               Depends=f"{library} (= {version}), firmware (>= 15.0), roothide (>= 0.1.0), ca-certificates",
                               Description=f"Python {minor} interpreter and versioned command-line tools")
             else:
                 fields.update(Name=f"Python {minor} Standard Library",
+                              Depends="firmware (>= 15.0), roothide (>= 0.1.0)",
                               Description=f"Python {minor} standard library, pip modules, headers and static library")
         size = sum((p.stat().st_size + 1023) // 1024 for p in (root / "usr").rglob("*")
                    if not p.is_symlink() and p.is_file())

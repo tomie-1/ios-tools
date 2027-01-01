@@ -17,6 +17,7 @@ MACHO_MAGICS = {
 
 VROOT_LIB = "@loader_path/.jbroot/usr/lib/libvrootapi.dylib"
 ALLOWED_PREFIXES = ("/usr/lib/", "/System/Library/")
+WEAK_UNDEFINED_RE = re.compile(r"\(undefined\)\s+weak\s+(?:private\s+)?external\b")
 
 
 def is_macho(path: pathlib.Path) -> bool:
@@ -75,6 +76,15 @@ def process_macho(
 
     if require_vroot and VROOT_LIB not in deps:
         raise ValueError(f"{path}: missing {VROOT_LIB} in otool -L:\n{links}")
+
+    symbols = run_out(["nm", "-m", str(path)])
+    weak_undef = [line.strip() for line in symbols.splitlines() if WEAK_UNDEFINED_RE.search(line)]
+    if weak_undef:
+        joined = "\n".join(weak_undef)
+        raise ValueError(
+            f"{path}: unexpected undefined weak external symbol(s) "
+            f"(may be absent on iOS 15):\n{joined}"
+        )
 
     links_log.append(f"=== {path} ===\n{links.strip()}\n")
     platform_log.append(f"=== {path} ===\n{platform.strip()}\n")

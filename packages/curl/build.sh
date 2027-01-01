@@ -3,18 +3,17 @@ set -euo pipefail
 source "$(dirname "$0")/../../common/ios.sh"
 ios_init
 source "$ROOT/packages/curl/versions"
+SHA256SUMS="$ROOT/packages/curl/SHA256SUMS"
 build_symredirect "$ROOTHIDE_SHA"
 
 prefix="$ROOT/build/deps-curl"
 src="$ROOT/build/curl-src"
 mkdir -p "$prefix"/{include,lib,licenses} "$src"
 fetch() {
-  local file=$1 url=$2 digest
-  digest=$(awk -v n="$file" '$2==n {print $1}' "$ROOT/packages/curl/SHA256SUMS")
-  [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+  local file=$1 url=$2
   fetch_url "$url" "$ROOT/build/dl/$file"
-  (cd "$ROOT/build/dl" && echo "$digest  $file" | shasum -a 256 -c -)
   if [[ $# -gt 2 ]]; then
+    rm -rf "$src/$3"
     mkdir -p "$src/$3"
     tar -xf "$ROOT/build/dl/$file" -C "$src/$3" --strip-components=1
   fi

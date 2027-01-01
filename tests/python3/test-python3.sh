@@ -4,11 +4,27 @@
 set -eu
 . "$(dirname "$0")/../../packages/python3/versions"
 PREFIX="${1:-/usr}"
-PY="$PREFIX/bin/python3"
-PIP="$PREFIX/bin/pip3"
+if [ -z "${PY:-}" ]; then
+  if [ -x "$PREFIX/bin/python3" ] && [ "$("$PREFIX/bin/python3" --version 2>/dev/null || true)" = "Python $VERSION" ]; then
+    PY="$PREFIX/bin/python3"
+  elif [ -x "$PREFIX/bin/python$PYTHON_MINOR" ]; then
+    PY="$PREFIX/bin/python$PYTHON_MINOR"
+  else
+    PY="$PREFIX/bin/python3"
+  fi
+fi
+if [ -z "${PIP:-}" ]; then
+  if [ "$PY" = "$PREFIX/bin/python3" ] && [ -x "$PREFIX/bin/pip3" ]; then
+    PIP="$PREFIX/bin/pip3"
+  elif [ -x "$PREFIX/bin/pip$PYTHON_MINOR" ]; then
+    PIP="$PREFIX/bin/pip$PYTHON_MINOR"
+  else
+    PIP="$PREFIX/bin/pip3"
+  fi
+fi
 export PYTHONHOME="$PREFIX"
 
-echo "[1] Version & pip3"
+echo "[1] Version & pip ($PY)"
 ver=$("$PY" --version)
 echo "$ver"
 test "$ver" = "Python $VERSION"
@@ -17,16 +33,17 @@ echo "$pip_ver"
 test -x "$PIP"
 
 test "$("$PY" -c 'print(42)')" = 42
-echo "[2] Stdlib C extensions, OpenSSL, SQLite 3.55, ctypes, compression, XML"
-"$PY" - <<'PY'
+echo "[2] Stdlib C extensions, OpenSSL $OPENSSL_VERSION, SQLite $SQLITE_VERSION, ctypes, compression, XML"
+"$PY" - "$OPENSSL_VERSION" "$SQLITE_VERSION" <<'PY'
 import asyncio, bz2, ctypes, hashlib, json, lzma, multiprocessing, os, plistlib
 import sqlite3, ssl, subprocess, sys, tempfile, urllib.request, xml.etree.ElementTree as ET, zlib
 
+expected_openssl, expected_sqlite = sys.argv[1], sys.argv[2]
 print("platform:", sys.platform, "prefix:", sys.prefix)
 print("openssl:", ssl.OPENSSL_VERSION)
 print("sqlite:", sqlite3.sqlite_version)
-assert "3.5" in ssl.OPENSSL_VERSION
-assert sqlite3.sqlite_version.startswith("3.55.")
+assert expected_openssl in ssl.OPENSSL_VERSION, (ssl.OPENSSL_VERSION, expected_openssl)
+assert sqlite3.sqlite_version == expected_sqlite, (sqlite3.sqlite_version, expected_sqlite)
 
 # SQLite FTS5 + Math + JSON
 con = sqlite3.connect(":memory:")

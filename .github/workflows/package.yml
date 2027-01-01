@@ -8,14 +8,18 @@ on:
       preflight:
         required: true
         type: boolean
+      runner:
+        required: false
+        type: string
+        default: auto
 permissions:
   contents: read
 env:
   TOOL: ${{ inputs.tool }}
 jobs:
   compile:
-    runs-on: ${{ inputs.tool == 'nodejs' && 'macos-26' || 'macos-26-intel' }}
-    timeout-minutes: 330
+    runs-on: ${{ (inputs.runner != '' && inputs.runner != 'auto') && inputs.runner || (inputs.tool == 'nodejs' && 'macos-26' || 'macos-26-intel') }}
+    timeout-minutes: ${{ inputs.tool == 'nodejs' && 330 || 120 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,24 +33,26 @@ jobs:
           echo "sdk=$(xcodebuild -version | tail -1 | awk '{print $NF}')" >> "$GITHUB_ENV"
           if [[ "$TOOL" == nodejs ]]; then
             test "$(uname -m)" = arm64
-            brew install ccache ldid
             echo "CCACHE_DIR=$HOME/node-ccache" >> "$GITHUB_ENV"
           else
-            bash scripts/setup-macos.sh
             echo "CCACHE_DIR=$PWD/build/ccache" >> "$GITHUB_ENV"
           fi
-      - name: Cache Node.js objects
+          bash scripts/setup-macos.sh
+      - name: Restore Node.js cache
+        id: cache-nodejs
         if: inputs.tool == 'nodejs'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/node-ccache
-          key: node-ios-${{ runner.arch }}-${{ hashFiles('packages/nodejs/versions') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: node-ios-${{ runner.arch }}-${{ env.sdk }}-${{ hashFiles('packages/nodejs/versions') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            node-ios-${{ runner.arch }}-${{ hashFiles('packages/nodejs/versions') }}-
+            node-ios-${{ runner.arch }}-${{ env.sdk }}-${{ hashFiles('packages/nodejs/versions') }}-
+            node-ios-${{ runner.arch }}-${{ env.sdk }}-
             node-ios-${{ runner.arch }}-
-      - name: Cache dependencies and compiler objects
+      - name: Restore dependencies and compiler cache
+        id: cache-deps
         if: inputs.tool != 'nodejs'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             build/ccache
@@ -58,7 +64,24 @@ jobs:
         env:
           PREFLIGHT: ${{ inputs.preflight }}
           CCACHE_MAXSIZE: 3G
-        run: bash "packages/$TOOL/build.sh"
+        run: |
+          ccache --zero-stats
+          trap 'ccache -s || true' EXIT
+          bash "packages/$TOOL/build.sh"
+      - name: Save Node.js cache
+        if: always() && inputs.tool == 'nodejs' && !inputs.preflight && steps.cache-nodejs.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/node-ccache
+          key: ${{ steps.cache-nodejs.outputs.cache-primary-key }}
+      - name: Save dependencies and compiler cache
+        if: always() && inputs.tool != 'nodejs' && !inputs.preflight && steps.cache-deps.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/ccache
+            build/deps-${{ inputs.tool }}
+          key: ${{ steps.cache-deps.outputs.cache-primary-key }}
       - name: Sign and verify Mach-O
         if: ${{ !inputs.preflight }}
         run: STAGE_ONLY=1 bash "packages/$TOOL/package.sh"
@@ -74,6 +97,7 @@ jobs:
     needs: compile
     if: ${{ !inputs.preflight }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:

@@ -6,6 +6,7 @@ source "$ROOT/packages/sqlite3/versions"
 
 mkdir -p "$ROOT/dist/sqlite3" "$ROOT/build"
 stage=$(mktemp -d "$ROOT/build/pkg-sqlite3.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
 cp -a "$ROOT/build/sqlite3-out/usr" "$stage/usr"
 test -x "$stage/usr/bin/sqlite3"
 test -x "$stage/usr/bin/sqldiff"
@@ -23,5 +24,6 @@ SQLite is in the Public Domain (https://www.sqlite.org/copyright.html).
 Linenoise is licensed under the BSD 2-Clause License.
 COPY
 
-sed "s/@VERSION@/$VERSION/g" "$ROOT/packages/sqlite3/control.in" > "$stage/DEBIAN/control"
+PACKAGE_VERSION="${VERSION}${REVISION:+-$REVISION}"
+sed "s/@VERSION@/$PACKAGE_VERSION/g" "$ROOT/packages/sqlite3/control.in" > "$stage/DEBIAN/control"
 stage_for_dpkg "$stage" "$ROOT/dist/sqlite3"

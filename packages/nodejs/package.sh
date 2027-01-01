@@ -7,6 +7,7 @@ source packages/nodejs/versions
 dist="$ROOT/dist/nodejs"
 mkdir -p "$dist"
 stage=$(mktemp -d "$PWD/build/pkg.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
 (cd build/node && python3 tools/install.py install --dest-dir "$stage" --prefix /usr --silent)
 bin=$stage/usr/bin/node
 test -x "$bin"
@@ -19,6 +20,7 @@ python3 common/finalize.py --symredirect "$SYMREDIRECT" --entitlements "$ENTITLE
   --report-dir "$dist" --bin "$bin"
 mkdir -p "$stage/DEBIAN" "$stage/usr/share/doc/nodejs"
 cp build/node/LICENSE "$stage/usr/share/doc/nodejs/copyright"
-sed -e "s/@VERSION@/$VERSION/g" -e "s/@NPM_VERSION@/$NPM_VERSION/g" \
+PACKAGE_VERSION="${VERSION}${REVISION:+-$REVISION}"
+sed -e "s/@VERSION@/$PACKAGE_VERSION/g" -e "s/@NPM_VERSION@/$NPM_VERSION/g" \
   packages/nodejs/control.in > "$stage/DEBIAN/control"
 stage_for_dpkg "$stage" "$dist"

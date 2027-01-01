@@ -3,6 +3,7 @@ set -euo pipefail
 source "$(dirname "$0")/../../common/ios.sh"
 ios_init
 source "$ROOT/packages/git/versions"
+SHA256SUMS="$ROOT/packages/git/SHA256SUMS"
 build_symredirect "$ROOTHIDE_SHA"
 
 DEPS="$ROOT/build/deps-git"

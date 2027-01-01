@@ -3,6 +3,10 @@
 set -eu
 here=$(dirname "$0")
 . "$here/../../packages/nodejs/versions"
+if [ -z "${NODE_TEST_BINDIR:-}" ]; then
+  NODE_TEST_BINDIR=$(dirname "$(command -v node)")
+  export NODE_TEST_BINDIR
+fi
 node "$here/test-runtime.cjs"
 i=0
 while [ "$i" -lt 20 ]; do

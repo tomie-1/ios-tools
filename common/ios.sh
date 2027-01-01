@@ -50,14 +50,50 @@ fetch_git_sha() {
   test "$(git -C "$dest" rev-parse HEAD)" = "$sha"
 }
 
+verify_sha256() {
+  local out="$1" manifest="$2"
+  local file dir digest
+  file=$(basename "$out")
+  dir=$(dirname "$out")
+  if [ -z "$manifest" ] || [ ! -f "$manifest" ]; then
+    echo "Missing SHA256SUMS manifest for $file: ${manifest:-<unset>}" >&2
+    return 1
+  fi
+  digest=$(awk -v n="$file" '$2==n {print $1}' "$manifest")
+  if [[ ! "$digest" =~ ^[a-f0-9]{64}$ ]]; then
+    echo "Missing or invalid SHA256 entry for $file in $manifest" >&2
+    return 1
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    (cd "$dir" && printf '%s  %s\n' "$digest" "$file" | sha256sum -c - >/dev/null)
+  else
+    (cd "$dir" && printf '%s  %s\n' "$digest" "$file" | shasum -a 256 -c - >/dev/null)
+  fi
+}
+
 fetch_url() {
-  local url="$1" out="$2"
+  local url="$1" out="$2" manifest="${3:-${SHA256SUMS:-}}"
+  if [ -z "$manifest" ]; then
+    local caller_dir
+    caller_dir=$(cd "$(dirname "$0")" && pwd)
+    if [ -f "$caller_dir/SHA256SUMS" ]; then
+      manifest="$caller_dir/SHA256SUMS"
+    fi
+  fi
   if [ -s "$out" ]; then
-    return 0
+    if verify_sha256 "$out" "$manifest"; then
+      return 0
+    fi
+    echo "Cached archive checksum mismatch for $(basename "$out"), re-downloading..." >&2
+    rm -f "$out"
   fi
   local tmp="${out}.tmp.$$"
   curl -fsSL --retry 3 --retry-delay 2 "$url" -o "$tmp"
   mv -f "$tmp" "$out"
+  if ! verify_sha256 "$out" "$manifest"; then
+    rm -f "$out"
+    return 1
+  fi
 }
 
 build_symredirect() {

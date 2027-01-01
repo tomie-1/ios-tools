@@ -6,6 +6,7 @@ source "$ROOT/packages/python3/versions"
 
 mkdir -p "$ROOT/dist/python3" "$ROOT/build"
 stage=$(mktemp -d "$ROOT/build/pkg-python3.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
 cp -a "$ROOT/build/python3-out/usr" "$stage/usr"
 
 pybin="$stage/usr/bin/python${PYTHON_MINOR}"
@@ -102,8 +103,8 @@ python3 "$ROOT/common/finalize.py" \
 mkdir -p "$stage/DEBIAN" "$stage/usr/share/doc/python3"
 cp "$ROOT/build/python-src/LICENSE" "$stage/usr/share/doc/python3/copyright"
 
-version="$VERSION"
+PACKAGE_VERSION="${VERSION}${REVISION:+-$REVISION}"
 parts="$stage/parts"
-python3 "$ROOT/packages/python3/split.py" "$stage" "$parts" "$version" "$PYTHON_MINOR" "$PIP_VERSION"
+python3 "$ROOT/packages/python3/split.py" "$stage" "$parts" "$PACKAGE_VERSION" "$PYTHON_MINOR" "$PIP_VERSION"
 dist="$ROOT/dist/python3"
 stage_for_dpkg "$parts" "$dist"

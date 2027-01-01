@@ -35,4 +35,4 @@ sh tests/sqlite3/test-sqlite3.sh
 python3 tests/curl/test-curl.py
 ```
 
-可用 `sh tests/nodejs/test-stability.sh` 重复验证 npm、npx 和并发 Worker。用 `python3 tests/curl/test-curl.py --online` 检查外部 HTTPS 和证书验证。
+可用 `sh tests/nodejs/test-stability.sh` 重复验证 npm、npx 和并发 Worker（未设置 `NODE_TEST_BINDIR` 时会自动使用当前 `PATH` 中 `node` 所在目录；单独运行 `tests/nodejs/test-device.sh` 测试非 `/usr/bin` 路径时可手动指定 `NODE_TEST_BINDIR`）。用 `python3 tests/curl/test-curl.py --online` 检查外部 HTTPS 和证书验证。

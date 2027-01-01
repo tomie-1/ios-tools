@@ -7,6 +7,11 @@ on:
         type: choice
         default: all
         options: [all, nodejs, python3, git, sqlite3, curl]
+      runner:
+        description: macOS runner (auto uses macos-26 for nodejs, macos-26-intel for others)
+        type: choice
+        default: auto
+        options: [auto, macos-26, macos-26-intel]
       preflight:
         description: Check the SDK and configure without packaging
         type: boolean
@@ -14,6 +19,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: build-${{ github.ref }}-${{ inputs.target || 'all' }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -25,3 +34,4 @@ jobs:
     with:
       tool: ${{ matrix.tool }}
       preflight: ${{ inputs.preflight }}
+      runner: ${{ inputs.runner }}

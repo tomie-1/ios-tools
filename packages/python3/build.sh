@@ -3,6 +3,7 @@ set -euo pipefail
 source "$(dirname "$0")/../../common/ios.sh"
 ios_init
 source "$ROOT/packages/python3/versions"
+SHA256SUMS="$ROOT/packages/python3/SHA256SUMS"
 build_symredirect "$ROOTHIDE_SHA"
 
 DEPS="$ROOT/build/deps-python3"

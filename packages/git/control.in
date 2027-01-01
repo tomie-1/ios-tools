@@ -2,8 +2,9 @@ Package: git
 Name: Git
 Version: @VERSION@
 Architecture: iphoneos-arm64e
-Section: Data_Storage
+Section: Development
 Maintainer: tomie-1 <tomie-1@users.noreply.github.com>
+Homepage: https://git-scm.com/
 Depends: firmware (>= 15.0), roothide (>= 0.1.0), ca-certificates
 Description: Fast, scalable, distributed revision control system.
  Native iOS arm64 standalone build with static OpenSSL 3.5, libcurl 8,
